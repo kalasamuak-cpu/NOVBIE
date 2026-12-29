@@ -39,7 +39,7 @@ export const DownloadCenter: React.FC<DownloadCenterProps> = ({ onBack }) => {
           <div className="flex flex-wrap items-center gap-3">
             <PWAInstallButton />
             <a
-              href="/novbie-standalone.html"
+              href={`${import.meta.env.BASE_URL}novbie-standalone.html`}
               download="index.html"
               className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 dark:border-white/15 bg-white dark:bg-[#080D19] px-4 py-2.5 text-sm font-semibold text-slate-800 dark:text-[#F5F6FC] hover:border-[#3478FF]/40 min-h-[44px]"
             >
@@ -89,7 +89,7 @@ export const DownloadCenter: React.FC<DownloadCenterProps> = ({ onBack }) => {
               </p>
               <div className="pt-2">
                 <a
-                  href="/novbie-standalone.html"
+                  href={`${import.meta.env.BASE_URL}novbie-standalone.html`}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#3478FF] hover:underline"
@@ -108,7 +108,7 @@ export const DownloadCenter: React.FC<DownloadCenterProps> = ({ onBack }) => {
                 iPhone Safari 403 / Security Cookie Note
               </h3>
               <p className="text-xs sm:text-sm text-slate-600 dark:text-[#929BAE] leading-relaxed">
-                Preview URLs hosted behind Google Cloud Run / AI Studio authentication proxies (<code>*.run.app</code>) require cross-site Google session cookies that iOS Safari Intelligent Tracking Prevention blocks by default, causing HTTP 403 or cookie errors. Deploy the built <code>dist/</code> bundle to a public HTTPS origin (such as Firebase Hosting) for frictionless iPhone Safari access without proxy cookies.
+                Preview URLs hosted behind Google Cloud Run / AI Studio authentication proxies (<code>*.run.app</code>) require cross-site Google session cookies that iOS Safari Intelligent Tracking Prevention blocks by default, causing HTTP 403 or cookie errors. Deploy the built <code>dist/</code> bundle to a public HTTPS origin (such as GitHub Pages or Firebase Hosting) for frictionless iPhone Safari access without proxy cookies.
               </p>
             </div>
           </div>

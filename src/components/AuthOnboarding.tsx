@@ -453,7 +453,7 @@ export const AuthOnboarding: React.FC<AuthOnboardingProps> = ({
 
           <div className="pt-1 flex flex-wrap items-center gap-4 text-xs text-slate-500 dark:text-[#929BAE]">
             <a
-              href="/novbie-standalone.html"
+              href={`${import.meta.env.BASE_URL}novbie-standalone.html`}
               target="_blank"
               rel="noopener noreferrer"
               className="font-semibold text-[#3478FF] hover:underline"

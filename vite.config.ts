@@ -5,39 +5,43 @@ import path from 'path';
 import { defineConfig } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
 
-export default defineConfig(() => {
+export default defineConfig(({ command, mode }) => {
+  const base = command === 'build' || mode === 'production' ? '/NOVBIE/' : '/';
+
   return {
+    base,
     plugins: [
       react(),
       tailwindcss(),
       VitePWA({
         registerType: 'autoUpdate',
-        includeAssets: ['icon.svg', 'apple-touch-icon.png', 'offline.html'],
+        includeAssets: [],
         manifest: {
-          id: '/',
+          id: base,
           name: 'NOVBIE — Connect Beyond Distance.',
           short_name: 'NOVBIE',
           description: 'Real-time modern messaging app with Red & Blue aesthetic for iPhone, Android, Tablet, and Desktop.',
           theme_color: '#080D19',
           background_color: '#080D19',
           display: 'standalone',
-          start_url: '/',
-          scope: '/',
+          orientation: 'portrait',
+          start_url: base,
+          scope: base,
           icons: [
             {
-              src: '/pwa-192x192.png',
+              src: `${base}pwa-192x192.png`,
               sizes: '192x192',
               type: 'image/png',
               purpose: 'any',
             },
             {
-              src: '/pwa-512x512.png',
+              src: `${base}pwa-512x512.png`,
               sizes: '512x512',
               type: 'image/png',
               purpose: 'any',
             },
             {
-              src: '/pwa-maskable-512x512.png',
+              src: `${base}pwa-maskable-512x512.png`,
               sizes: '512x512',
               type: 'image/png',
               purpose: 'maskable',
@@ -46,10 +50,32 @@ export default defineConfig(() => {
         },
         workbox: {
           maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
+          cleanupOutdatedCaches: true,
+          clientsClaim: true,
+          skipWaiting: true,
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
-          globIgnores: ['**/novbie-standalone.html'],
-          navigateFallbackDenylist: [/^\/api\//, /^\/novbie-standalone\.html$/, /^\/__/],
+          globIgnores: ['**/novbie-standalone.html', '**/assets/aistudio/**'],
+          navigateFallback: 'index.html',
+          navigateFallbackDenylist: [
+            /^\/api\//,
+            /\/novbie-standalone\.html$/,
+            /^\/__/,
+            /\/assets\/aistudio\//,
+          ],
           runtimeCaching: [
+            {
+              // Never cache private messages, auth tokens, or Firebase user data
+              urlPattern: /^https:\/\/(firestore|firebasestorage|identitytoolkit|securetoken|firebaseinstallations|fcmregistrations|content-firebaseappcheck)\.googleapis\.com\/.*/i,
+              handler: 'NetworkOnly',
+            },
+            {
+              urlPattern: /^https:\/\/.*\.(firebaseio|firebaseapp)\.com\/.*/i,
+              handler: 'NetworkOnly',
+            },
+            {
+              urlPattern: /^https:\/\/apis\.google\.com\/.*/i,
+              handler: 'NetworkOnly',
+            },
             {
               urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
               handler: 'CacheFirst',
