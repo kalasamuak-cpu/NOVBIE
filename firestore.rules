@@ -52,6 +52,16 @@ service cloud.firestore {
       return a < b ? a + '_' + b : b + '_' + a;
     }
 
+    function isParticipantInPairId(pairId, uid) {
+      return isValidId(pairId)
+        && isValidId(uid)
+        && pairId != uid + '_' + uid
+        && (
+          pairId.matches('^' + uid + '_[a-zA-Z0-9_\\-]+$') ||
+          pairId.matches('^[a-zA-Z0-9_\\-]+_' + uid + '$')
+        );
+    }
+
     // 3. Entity Validation Blueprints (Anti-Update-Gap)
     function isValidUserProfile(data) {
       return data.keys().hasAll(['uid', 'novbieId', 'username', 'displayName', 'online', 'createdAt', 'updatedAt'])
@@ -357,12 +367,16 @@ service cloud.firestore {
     match /friendRequests/{requestId} {
       allow get: if isSignedIn()
         && isValidId(requestId)
-        && (existing().fromUid == request.auth.uid || existing().toUid == request.auth.uid);
+        && (
+          (resource == null && isParticipantInPairId(requestId, request.auth.uid)) ||
+          (resource != null && (existing().fromUid == request.auth.uid || existing().toUid == request.auth.uid))
+        );
       allow list: if isSignedIn()
         && (existing().fromUid == request.auth.uid || existing().toUid == request.auth.uid);
       allow create: if isSignedIn()
         && isValidId(requestId)
         && isValidFriendRequest(incoming())
+        && incoming().id == requestId
         && requestId == deterministicPairId(incoming().fromUid, incoming().toUid)
         && incoming().fromUid == request.auth.uid
         && incoming().toUid != request.auth.uid

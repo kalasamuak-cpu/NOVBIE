@@ -11,6 +11,7 @@ import {
 import { getDownloadURL, ref, uploadBytes } from 'firebase/storage';
 import { db, handleFirestoreError, OperationType, storage } from '../firebase';
 import {
+  buildFriendRequestPayloads,
   deterministicPairId,
   formatConversationPreview,
   generateNovbieId,
@@ -225,66 +226,102 @@ export async function sendFriendRequest(
     throw new Error('You cannot add yourself as a friend.');
   }
   const reqId = deterministicPairId(currentUser.uid, targetUser.uid);
+  const friendLinkPath = `users/${currentUser.uid}/friends/${targetUser.uid}`;
+  const myBlockedPath = `users/${currentUser.uid}/blocked/${targetUser.uid}`;
+  const targetUserPath = `users/${targetUser.uid}`;
+  const reqPath = `friendRequests/${reqId}`;
+
+  const friendRef = doc(db, 'users', currentUser.uid, 'friends', targetUser.uid);
+  const myBlockedRef = doc(db, 'users', currentUser.uid, 'blocked', targetUser.uid);
+  const targetUserRef = doc(db, 'users', targetUser.uid);
   const reqRef = doc(db, 'friendRequests', reqId);
 
+  // 1. Check if already friends
+  let existingFriendSnap;
   try {
-    const existingFriend = await getDoc(
-      doc(db, 'users', currentUser.uid, 'friends', targetUser.uid)
+    existingFriendSnap = await getDoc(friendRef);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.GET, friendLinkPath);
+  }
+  if (existingFriendSnap.exists()) {
+    throw new Error(`@${targetUser.username} is already your friend.`);
+  }
+
+  // 2. Check if current user has blocked target
+  let myBlockedSnap;
+  try {
+    myBlockedSnap = await getDoc(myBlockedRef);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.GET, myBlockedPath);
+  }
+  if (myBlockedSnap.exists()) {
+    throw new Error(
+      `You have blocked @${targetUser.username}. Unblock them first to send a friend request.`
     );
-    if (existingFriend.exists()) {
-      throw new Error(`@${targetUser.username} is already your friend.`);
-    }
+  }
 
-    const existingReq = await getDoc(reqRef);
-    if (existingReq.exists()) {
-      const data = existingReq.data() as FriendRequest;
-      if (data.status === 'pending') {
-        throw new Error(
-          data.fromUid === currentUser.uid
-            ? 'Friend request is already pending.'
-            : `@${targetUser.username} already sent you a friend request. Check Incoming Requests.`
-        );
-      }
+  // 3. Verify target profile still exists and read fresh fields for rule validation
+  let freshTargetSnap;
+  try {
+    freshTargetSnap = await getDoc(targetUserRef);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.GET, targetUserPath);
+  }
+  if (!freshTargetSnap.exists()) {
+    throw new Error(`User @${targetUser.username} is no longer available.`);
+  }
+  const freshTarget = freshTargetSnap.data() as UserProfile;
+
+  // 4. Check existing friend request (may not exist yet — allowed by pair-ID get rule)
+  let existingReqSnap;
+  try {
+    existingReqSnap = await getDoc(reqRef);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.GET, reqPath);
+  }
+
+  if (existingReqSnap.exists()) {
+    const data = existingReqSnap.data() as FriendRequest;
+    if (data.status === 'pending') {
+      throw new Error(
+        data.fromUid === currentUser.uid
+          ? 'Friend request is already pending.'
+          : `@${freshTarget.username} already sent you a friend request. Check Incoming Requests.`
+      );
+    }
+    // 5. Remove previous completed/declined/cancelled request before re-creating
+    try {
       await deleteDoc(reqRef);
+    } catch (err) {
+      handleFirestoreError(err, OperationType.DELETE, reqPath);
     }
+  }
 
-    const notifId = makeDocId('notif');
+  // 6. Atomically create friendRequests/{reqId} and notifications/{notifId}
+  const notifId = makeDocId('notif');
+  const notifPath = `notifications/${notifId}`;
+  const notifRef = doc(db, 'notifications', notifId);
+  const payloads = buildFriendRequestPayloads({
+    reqId,
+    notifId,
+    fromUser: currentUser,
+    toUser: freshTarget,
+  });
+
+  try {
     const batch = writeBatch(db);
     batch.set(reqRef, {
-      id: reqId,
-      fromUid: currentUser.uid,
-      fromUsername: currentUser.username,
-      fromName: currentUser.displayName,
-      fromPhoto: currentUser.photoURL || '',
-      toUid: targetUser.uid,
-      toUsername: targetUser.username,
-      toName: targetUser.displayName,
-      toPhoto: targetUser.photoURL || '',
-      status: 'pending',
+      ...payloads.friendRequest,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
-    batch.set(doc(db, 'notifications', notifId), {
-      id: notifId,
-      userId: targetUser.uid,
-      fromUid: currentUser.uid,
-      fromName: currentUser.displayName,
-      type: 'friend_request',
-      title: 'New Friend Request',
-      body: `@${currentUser.username} wants to connect with you on NOVBIE.`,
-      refId: reqId,
-      read: false,
+    batch.set(notifRef, {
+      ...payloads.notification,
       createdAt: serverTimestamp(),
     });
     await batch.commit();
   } catch (err) {
-    if (
-      err instanceof Error &&
-      (err.message.includes('already') || err.message.includes('Cannot'))
-    ) {
-      throw err;
-    }
-    handleFirestoreError(err, OperationType.WRITE, `friendRequests/${reqId}`);
+    handleFirestoreError(err, OperationType.WRITE, `${reqPath} & ${notifPath}`);
   }
 }
 

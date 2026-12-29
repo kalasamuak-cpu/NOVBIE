@@ -102,8 +102,79 @@ export function generateNovbieId(seed = ''): string {
   return `NVB-${out}`;
 }
 
+export const VALID_DOC_ID_PATTERN = /^[a-zA-Z0-9_-]{1,128}$/;
+
 export function deterministicPairId(uidA: string, uidB: string): string {
   return uidA < uidB ? `${uidA}_${uidB}` : `${uidB}_${uidA}`;
+}
+
+export function isParticipantInPairId(pairId: string, uid: string): boolean {
+  if (!VALID_DOC_ID_PATTERN.test(pairId) || !VALID_DOC_ID_PATTERN.test(uid)) {
+    return false;
+  }
+  if (pairId === `${uid}_${uid}`) {
+    return false;
+  }
+  const leftPattern = new RegExp(`^${uid}_[a-zA-Z0-9_\\-]+$`);
+  const rightPattern = new RegExp(`^[a-zA-Z0-9_\\-]+_${uid}$`);
+  return leftPattern.test(pairId) || rightPattern.test(pairId);
+}
+
+export function canReadFriendRequestDoc(params: {
+  requestId: string;
+  actorUid: string | null;
+  existingDoc: { fromUid: string; toUid: string } | null;
+}): boolean {
+  if (!params.actorUid || !VALID_DOC_ID_PATTERN.test(params.requestId)) {
+    return false;
+  }
+  if (params.existingDoc === null) {
+    return isParticipantInPairId(params.requestId, params.actorUid);
+  }
+  return (
+    params.existingDoc.fromUid === params.actorUid ||
+    params.existingDoc.toUid === params.actorUid
+  );
+}
+
+export function buildFriendRequestPayloads(params: {
+  reqId: string;
+  notifId: string;
+  fromUser: { uid: string; username: string; displayName: string; photoURL?: string };
+  toUser: { uid: string; username: string; displayName: string; photoURL?: string };
+}) {
+  const fromName =
+    params.fromUser.displayName.trim().slice(0, MAX_DISPLAY_NAME_LENGTH) ||
+    params.fromUser.username;
+  const toName =
+    params.toUser.displayName.trim().slice(0, MAX_DISPLAY_NAME_LENGTH) ||
+    params.toUser.username;
+
+  return {
+    friendRequest: {
+      id: params.reqId,
+      fromUid: params.fromUser.uid,
+      fromUsername: params.fromUser.username,
+      fromName,
+      fromPhoto: (params.fromUser.photoURL || '').slice(0, 1000),
+      toUid: params.toUser.uid,
+      toUsername: params.toUser.username,
+      toName,
+      toPhoto: (params.toUser.photoURL || '').slice(0, 1000),
+      status: 'pending' as const,
+    },
+    notification: {
+      id: params.notifId,
+      userId: params.toUser.uid,
+      fromUid: params.fromUser.uid,
+      fromName,
+      type: 'friend_request' as const,
+      title: 'New Friend Request',
+      body: `@${params.fromUser.username} wants to connect with you on NOVBIE.`.slice(0, 300),
+      refId: params.reqId,
+      read: false,
+    },
+  };
 }
 
 export function canTransitionFriendRequest(
