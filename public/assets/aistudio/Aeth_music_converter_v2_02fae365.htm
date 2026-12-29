@@ -1,0 +1,517 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Hidden Audio Batch Converter</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@2.44.0/tabler-icons.min.css">
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  :root {
+    --bg:#ffffff; --bg2:#f5f5f3; --bg3:#eeede9;
+    --text:#1a1a18; --text2:#6b6b67; --text3:#9a9a96;
+    --border:rgba(0,0,0,0.12); --border2:rgba(0,0,0,0.22);
+    --radius:10px; --radius-lg:14px;
+    --blue-bg:#E6F1FB; --blue-text:#185FA5;
+    --green-bg:#EAF3DE; --green-text:#3B6D11;
+    --red-bg:#FCEBEB; --red-text:#A32D2D;
+  }
+  @media (prefers-color-scheme:dark){
+    :root{
+      --bg:#1e1e1c; --bg2:#2a2a28; --bg3:#323230;
+      --text:#f0efeb; --text2:#9a9a96; --text3:#6b6b67;
+      --border:rgba(255,255,255,0.10); --border2:rgba(255,255,255,0.18);
+      --blue-bg:#0c2a44; --blue-text:#85B7EB;
+      --green-bg:#172d08; --green-text:#97C459;
+      --red-bg:#2d1010; --red-text:#F09595;
+    }
+  }
+  body{
+    font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;
+    background:var(--bg3);color:var(--text);
+    min-height:100vh;display:flex;align-items:flex-start;
+    justify-content:center;padding:2rem 1rem;
+  }
+  .card{
+    background:var(--bg);border-radius:var(--radius-lg);
+    border:0.5px solid var(--border);padding:2rem;
+    width:100%;max-width:640px;
+    box-shadow:0 2px 16px rgba(0,0,0,0.07);
+  }
+  .header{margin-bottom:1.25rem;}
+  .header .label{font-size:11px;color:var(--text2);letter-spacing:.08em;text-transform:uppercase;margin-bottom:4px;}
+  .header h1{font-size:22px;font-weight:500;}
+  .format-badge{
+    display:inline-block;font-size:10px;font-weight:600;
+    padding:2px 7px;border-radius:99px;letter-spacing:.05em;
+    background:var(--blue-bg);color:var(--blue-text);margin-left:6px;vertical-align:middle;
+  }
+  #loader{
+    background:var(--bg2);border-radius:var(--radius);
+    border:0.5px solid var(--border);padding:1.25rem 1rem;
+    margin-bottom:1.25rem;text-align:center;
+  }
+  #loader i{font-size:28px;color:var(--text2);display:block;margin-bottom:8px;}
+  #loader p{font-size:13px;color:var(--text2);margin-bottom:8px;}
+  #loader-track{background:var(--bg3);border-radius:99px;height:5px;overflow:hidden;margin:0 auto;max-width:300px;}
+  #loader-fill{height:100%;width:0%;background:var(--blue-text);border-radius:99px;transition:width 0.4s;}
+  #loader-pct{font-size:12px;color:var(--text3);margin-top:6px;}
+  .info-box{
+    background:var(--bg2);border-radius:var(--radius);
+    padding:10px 14px;display:flex;align-items:center;
+    gap:10px;margin-bottom:1.25rem;border:0.5px solid var(--border);
+  }
+  .info-box i{font-size:18px;color:var(--text2);flex-shrink:0;}
+  .info-box p{font-size:12px;color:var(--text2);line-height:1.6;}
+  .info-box span{font-weight:600;color:var(--text);}
+  #drop-zone{
+    border:0.5px dashed var(--border2);border-radius:var(--radius-lg);
+    padding:2rem 1.5rem;text-align:center;cursor:pointer;
+    transition:background 0.15s;margin-bottom:1.25rem;
+  }
+  #drop-zone:hover,#drop-zone.drag-over{background:var(--bg2);}
+  #drop-zone i{font-size:30px;color:var(--text2);display:block;margin-bottom:10px;}
+  #drop-zone .dz-title{font-size:15px;font-weight:500;margin-bottom:4px;}
+  #drop-zone .dz-sub{font-size:12px;color:var(--text2);}
+  .controls{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:1.25rem;}
+  .ctrl-box{background:var(--bg2);border-radius:var(--radius);padding:.9rem;border:0.5px solid var(--border);}
+  .ctrl-box .clabel{font-size:11px;color:var(--text2);letter-spacing:.06em;text-transform:uppercase;margin-bottom:4px;}
+  .ctrl-box .cval{font-size:28px;font-weight:500;line-height:1;margin-bottom:8px;}
+  .ctrl-box .cval span{font-size:14px;color:var(--text2);font-weight:400;}
+  .ctrl-box input[type=range]{width:100%;accent-color:var(--text);}
+  .ctrl-box .crange-labels{display:flex;justify-content:space-between;font-size:11px;color:var(--text3);margin-top:4px;}
+  .ctrl-box .cnote{font-size:11px;color:var(--text3);margin-top:8px;line-height:1.5;}
+  .quality-row{
+    background:var(--bg2);border-radius:var(--radius);
+    padding:.9rem;border:0.5px solid var(--border);
+    margin-bottom:1.25rem;display:flex;align-items:center;gap:16px;
+  }
+  .quality-row .clabel{font-size:11px;color:var(--text2);letter-spacing:.06em;text-transform:uppercase;margin-bottom:6px;}
+  .quality-row .qslider-wrap{flex:1;}
+  .quality-row input[type=range]{width:100%;accent-color:var(--text);}
+  .quality-row .qval{font-size:20px;font-weight:500;min-width:90px;text-align:right;}
+  .quality-row .crange-labels{display:flex;justify-content:space-between;font-size:11px;color:var(--text3);margin-top:4px;}
+  #file-list{display:none;margin-bottom:1rem;}
+  .fl-header{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;}
+  .fl-header p{font-size:13px;font-weight:500;}
+  .file-row{
+    display:flex;align-items:center;gap:10px;
+    padding:10px 12px;border-radius:var(--radius);
+    border:0.5px solid var(--border);margin-bottom:8px;background:var(--bg);
+  }
+  .file-row .icon{font-size:20px;color:var(--text2);flex-shrink:0;}
+  .file-row .finfo{flex:1;min-width:0;}
+  .file-row .fname{font-size:13px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+  .file-row .fnew{font-size:11px;color:var(--text2);margin-top:2px;}
+  .file-row .fnew b{color:var(--text);}
+  .badge{display:inline-block;font-size:11px;padding:2px 8px;border-radius:99px;font-weight:500;white-space:nowrap;}
+  .bw{background:var(--bg2);color:var(--text2);}
+  .bp{background:var(--blue-bg);color:var(--blue-text);}
+  .bd{background:var(--green-bg);color:var(--green-text);}
+  .be{background:var(--red-bg);color:var(--red-text);}
+  .del-btn{background:none;border:none;cursor:pointer;padding:2px;color:var(--text2);border-radius:4px;}
+  .del-btn:hover{color:var(--text);}
+  .del-btn i{font-size:16px;}
+  .prog-wrap{display:none;margin-bottom:1rem;}
+  .prog-header{display:flex;justify-content:space-between;font-size:12px;color:var(--text2);margin-bottom:6px;}
+  .prog-track{background:var(--bg2);border-radius:99px;height:5px;overflow:hidden;}
+  .prog-fill{height:100%;width:0%;background:var(--text);border-radius:99px;transition:width 0.2s;}
+  .actions{display:flex;gap:10px;}
+  button{
+    padding:10px 18px;font-size:14px;font-weight:500;
+    border-radius:var(--radius);border:0.5px solid var(--border2);
+    background:var(--bg);color:var(--text);cursor:pointer;
+    transition:background 0.12s,opacity 0.12s;font-family:inherit;
+  }
+  button:hover:not(:disabled){background:var(--bg2);}
+  button:active:not(:disabled){transform:scale(0.98);}
+  button:disabled{opacity:0.35;cursor:not-allowed;}
+  #prev-btn{flex:1;}
+  #conv-btn{flex:2;}
+  #status{font-size:13px;color:var(--text2);margin-top:10px;text-align:center;min-height:18px;line-height:1.5;}
+  @media(max-width:480px){.controls{grid-template-columns:1fr;}.card{padding:1.25rem;}}
+</style>
+</head>
+<body>
+<div class="card">
+  <div class="header">
+    <p class="label">Hidden Audio Converter</p>
+    <h1>Batch Processor <span class="format-badge">OGG COMPACT HQ</span></h1>
+  </div>
+
+  <div id="loader">
+    <i class="ti ti-cpu"></i>
+    <p>Memuat encoder OGG Vorbis (~500KB)</p>
+    <div id="loader-track"><div id="loader-fill"></div></div>
+    <p id="loader-pct">Menginisialisasi...</p>
+  </div>
+
+  <div id="main-content" style="display:none">
+    <div class="info-box">
+      <i class="ti ti-lock"></i>
+      <p>Ukuran sangat kecil (8-10MB). Menggunakan modul modifikasi Header murni, Treble asli **100% aman dan tidak mendem** di Studio.</p>
+    </div>
+
+    <div id="drop-zone" onclick="document.getElementById('fi').click()">
+      <i class="ti ti-cloud-upload"></i>
+      <p class="dz-title">Klik atau drag & drop banyak file sekaligus</p>
+      <p class="dz-sub">MP3 · WAV · OGG · M4A · FLAC</p>
+      <input type="file" id="fi" accept="audio/*" multiple style="display:none">
+    </div>
+
+    <div class="controls">
+      <div class="ctrl-box">
+        <p class="clabel">Kecepatan</p>
+        <div class="cval"><span id="spd-disp">2.30</span> <span>×</span></div>
+        <input type="range" id="spd" min="0.5" max="4.0" step="0.05" value="2.3">
+        <div class="crange-labels"><span>0.5×</span><span>4.0×</span></div>
+        <p class="cnote">Pitch naik → chipmunk effect</p>
+      </div>
+      <div class="ctrl-box">
+        <p class="clabel">Volume</p>
+        <div class="cval"><span id="db-disp">−4.0</span> <span>dB</span></div>
+        <input type="range" id="dbs" min="-20" max="6" step="0.5" value="-4">
+        <div class="crange-labels"><span>−20dB</span><span>+6dB</span></div>
+        <p class="cnote">Gain diterapkan saat render</p>
+      </div>
+    </div>
+
+    <div class="quality-row">
+      <div class="qslider-wrap">
+        <p class="clabel">Kualitas OGG</p>
+        <input type="range" id="qslider" min="0" max="9" step="1" value="9">
+        <div class="crange-labels"><span>Kecil (q0)</span><span>Terbaik (q9)</span></div>
+      </div>
+      <div class="qval">q<span id="q-disp">9</span></div>
+    </div>
+
+    <div id="file-list">
+      <div class="fl-header">
+        <p><span id="fc">0</span> file dipilih</p>
+        <button onclick="clearAll()">Hapus semua</button>
+      </div>
+      <div id="rows"></div>
+    </div>
+
+    <div class="prog-wrap" id="prog-wrap">
+      <div class="prog-header">
+        <span id="prog-label">Memproses...</span>
+        <span id="prog-pct">0%</span>
+      </div>
+      <div class="prog-track"><div class="prog-fill" id="prog-fill"></div></div>
+    </div>
+
+    <div class="actions">
+      <button id="prev-btn" disabled onclick="togglePreview()">
+        <i class="ti ti-player-play" style="vertical-align:-2px;margin-right:6px"></i>Preview
+      </button>
+      <button id="conv-btn" disabled onclick="convertAll()">
+        <i class="ti ti-download" style="vertical-align:-2px;margin-right:6px"></i>Konversi & Unduh OGG
+      </button>
+    </div>
+    <p id="status"></p>
+  </div>
+</div>
+
+<script src="https://unpkg.com/wasm-media-encoders/dist/umd/WasmMediaEncoder.min.js"></script>
+<script>
+(async () => {
+  const loaderEl   = document.getElementById('loader');
+  const loaderFill = document.getElementById('loader-fill');
+  const loaderPct  = document.getElementById('loader-pct');
+  const mainEl     = document.getElementById('main-content');
+
+  let fakeP = 0;
+  const fakeInt = setInterval(() => {
+    fakeP = Math.min(fakeP + Math.random() * 8, 85);
+    loaderFill.style.width = fakeP + '%';
+  }, 200);
+
+  try {
+    loaderPct.textContent = 'Mengunduh OGG encoder WASM...';
+    const testEnc = await WasmMediaEncoder.createOggEncoder();
+    testEnc.close && testEnc.close();
+    clearInterval(fakeInt);
+    loaderFill.style.width = '100%';
+    await new Promise(r => setTimeout(r, 300));
+    loaderEl.style.display = 'none';
+    mainEl.style.display   = 'block';
+  } catch(e) {
+    clearInterval(fakeInt);
+    loaderPct.textContent = '❌ Gagal memuat encoder: ' + e.message;
+    console.error(e);
+    return;
+  }
+
+  // ── State ───────────────────────────────────────────────────────────────────
+  const files = [];
+  let actx = null, prevSrc = null, prevGain = null, isPrev = false;
+
+  const dropZone  = document.getElementById('drop-zone');
+  const fi        = document.getElementById('fi');
+  const fileList  = document.getElementById('file-list');
+  const rowsEl    = document.getElementById('rows');
+  const fcEl      = document.getElementById('fc');
+  const spdSlider = document.getElementById('spd');
+  const dbSlider  = document.getElementById('dbs');
+  const qSlider   = document.getElementById('qslider');
+  const spdDisp   = document.getElementById('spd-disp');
+  const dbDisp    = document.getElementById('db-disp');
+  const qDisp     = document.getElementById('q-disp');
+  const hintSpd   = document.getElementById('hint-speed');
+  const prevBtn   = document.getElementById('prev-btn');
+  const convBtn   = document.getElementById('conv-btn');
+  const statusEl  = document.getElementById('status');
+  const progWrap  = document.getElementById('prog-wrap');
+  const progFill  = document.getElementById('prog-fill');
+  const progLabel = document.getElementById('prog-label');
+  const progPct   = document.getElementById('prog-pct');
+
+  spdSlider.addEventListener('input', () => {
+    const v = parseFloat(spdSlider.value);
+    spdDisp.textContent = v.toFixed(2);
+    hintSpd.textContent = (1/v).toFixed(3) + '×';
+    if (isPrev && prevSrc) prevSrc.playbackRate.value = v;
+  });
+  dbSlider.addEventListener('input', () => {
+    const v = parseFloat(dbSlider.value);
+    dbDisp.textContent = (v >= 0 ? '+' : '−') + Math.abs(v).toFixed(1);
+    if (isPrev && prevGain) prevGain.gain.value = Math.pow(10, v/20);
+  });
+  qSlider.addEventListener('input', () => { qDisp.textContent = qSlider.value; });
+
+  dropZone.addEventListener('dragover', e => { e.preventDefault(); dropZone.classList.add('drag-over'); });
+  dropZone.addEventListener('dragleave', () => dropZone.classList.remove('drag-over'));
+  dropZone.addEventListener('drop', e => {
+    e.preventDefault(); dropZone.classList.remove('drag-over'); addFiles(e.dataTransfer.files);
+  });
+  fi.addEventListener('change', () => { addFiles(fi.files); fi.value=''; });
+
+  function fmtSize(b) { return b < 1048576 ? (b/1024).toFixed(1)+' KB' : (b/1048576).toFixed(2)+' MB'; }
+
+  function addFiles(flist) {
+    for (const f of flist) {
+      if (!f.type.startsWith('audio/')) continue;
+      if (files.some(x => x.file.name===f.name && x.file.size===f.size)) continue;
+      files.push({ file:f, status:'wait' });
+    }
+    renderRows();
+    if (files.length) { fileList.style.display='block'; prevBtn.disabled=false; convBtn.disabled=false; }
+  }
+
+  function renderRows() {
+    fcEl.textContent = files.length;
+    rowsEl.innerHTML = '';
+    files.forEach((item, i) => {
+      // Perbaikan: Nama file asli dipertahankan secara utuh tanpa singkatan vokal
+      const newName = item.file.name.replace(/\.[^/.]+$/, '') + '.ogg';
+      const bc = {wait:'bw',proc:'bp',done:'bd',err:'be'}[item.status];
+      const bl = {wait:'Menunggu',proc:'Memproses…',done:'Selesai',err:'Error'}[item.status];
+      const row = document.createElement('div');
+      row.className = 'file-row';
+      row.innerHTML = `
+        <i class="ti ti-file-music icon"></i>
+        <div class="finfo">
+          <div class="fname" title="${item.file.name}">${item.file.name}</div>
+          <div class="fnew">→ <b>${newName}</b> · ${fmtSize(item.file.size)}</div>
+        </div>
+        <span class="badge ${bc}">${bl}</span>
+        <button class="del-btn" onclick="removeFile(${i})" aria-label="Hapus"><i class="ti ti-x"></i></button>`;
+      rowsEl.appendChild(row);
+    });
+  }
+
+  window.removeFile = function(i) {
+    files.splice(i,1); renderRows();
+    if (!files.length) { fileList.style.display='none'; prevBtn.disabled=true; convBtn.disabled=true; }
+  };
+  window.clearAll = function() {
+    stopPreview(); files.length=0; renderRows();
+    fileList.style.display='none'; prevBtn.disabled=true; convBtn.disabled=true;
+    statusEl.textContent=''; progWrap.style.display='none';
+  };
+
+  function getCtx() {
+    if (!actx) actx = new (window.AudioContext||window.webkitAudioContext)();
+    return actx;
+  }
+
+  function stopPreview() {
+    if (prevSrc) { try { prevSrc.stop(); } catch(e){} prevSrc=null; }
+    prevGain=null; isPrev=false;
+    prevBtn.innerHTML='<i class="ti ti-player-play" style="vertical-align:-2px;margin-right:6px"></i>Preview';
+  }
+
+  window.togglePreview = async function() {
+    if (isPrev) { stopPreview(); statusEl.textContent='Preview dihentikan.'; return; }
+    if (!files.length) return;
+    prevBtn.disabled=true;
+    statusEl.textContent='Memuat preview...';
+    try {
+      const ctx   = getCtx();
+      const ab    = await files[0].file.arrayBuffer();
+      const buf   = await ctx.decodeAudioData(ab);
+      const speed = parseFloat(spdSlider.value);
+      const db    = parseFloat(dbSlider.value);
+      prevGain = ctx.createGain();
+      prevGain.gain.value = Math.pow(10, db/20);
+      prevSrc  = ctx.createBufferSource();
+      prevSrc.buffer = buf; prevSrc.playbackRate.value = speed;
+      prevSrc.connect(prevGain); prevGain.connect(ctx.destination);
+      prevSrc.start();
+      isPrev=true; prevBtn.disabled=false;
+      prevBtn.innerHTML='<i class="ti ti-player-stop" style="vertical-align:-2px;margin-right:6px"></i>Stop';
+      statusEl.textContent='Preview @ '+speed.toFixed(2)+'× — turunkan ke '+(1/speed).toFixed(3)+'× untuk suara asli';
+      prevSrc.onended = () => { if (isPrev) { stopPreview(); statusEl.textContent='Preview selesai.'; } };
+    } catch(e) { statusEl.textContent='Error preview: '+e.message; prevBtn.disabled=false; }
+  };
+
+  // ── Generator Tabel Kontrol Validasi Data CRC32 untuk File OGG ──────────────────
+  const crcTable = new Uint32Array(256);
+  for (let i = 0; i < 256; i++) {
+    let s = i << 24;
+    for (let j = 0; j < 8; j++) {
+      s = (s & 0x80000000) ? (s << 1) ^ 0x04c11db7 : (s << 1);
+    }
+    crcTable[i] = s;
+  }
+  function computeOggCrc(array, start, end) {
+    let crc = 0;
+    for (let i = start; i < end; i++) {
+      crc = (crc << 8) ^ crcTable[((crc >>> 24) ^ array[i]) & 0xff];
+    }
+    return crc >>> 0;
+  }
+
+  // ── Pemrosesan Utama OGG Berkecepatan Tinggi Melalui Modifikasi Header Murni ──
+  async function convertOne(item, speed, gainLinear, quality) {
+    const ctx  = getCtx();
+    const ab   = await item.file.arrayBuffer();
+    const buf  = await ctx.decodeAudioData(ab);
+
+    const nCh = buf.numberOfChannels;
+    const originalSr = buf.sampleRate; // Biasanya 44100 atau 48000 Hz
+
+    // Langkah 1: Render volume/gain pada sample rate normal asli 
+    // Ini menjaga agar kompresor audio bawaan tidak mendeteksi pergeseran frekuensi ultrasonik
+    const offCtx = new OfflineAudioContext(nCh, buf.length, originalSr);
+    const src    = offCtx.createBufferSource();
+    src.buffer   = buf;
+    src.playbackRate.value = 1.0; 
+
+    const gn     = offCtx.createGain();
+    gn.gain.value = gainLinear;
+
+    src.connect(gn);
+    gn.connect(offCtx.destination);
+    src.start(0);
+
+    const rendered = await offCtx.startRendering();
+
+    const channels = [];
+    for (let c = 0; c < nCh; c++) channels.push(rendered.getChannelData(c));
+
+    // Langkah 2: Lakukan kompresi standar OGG berkualitas tinggi (Lossless Frekuensi Manusia)
+    const enc = await WasmMediaEncoder.createOggEncoder();
+    enc.configure({
+      sampleRate: originalSr, 
+      channels: nCh,
+      vbrQuality: quality / 9,  
+    });
+
+    const CHUNK = 4096;
+    const oggParts = [];
+    for (let offset = 0; offset < rendered.length; offset += CHUNK) {
+      const end = Math.min(offset + CHUNK, rendered.length);
+      const chunkChannels = channels.map(ch => ch.subarray(offset, end));
+      const out = enc.encode(chunkChannels);
+      if (out.length) oggParts.push(new Uint8Array(out));
+    }
+    
+    const final = enc.finalize();
+    if (final.length) oggParts.push(new Uint8Array(final));
+
+    const totalLen = oggParts.reduce((s, p) => s + p.length, 0);
+    const merged   = new Uint8Array(totalLen);
+    let off = 0;
+    for (const p of oggParts) { merged.set(p, off); off += p.length; }
+
+    // Langkah 3: MANIPULASI HEADER (Mata Inti Solusi)
+    // Kita tembak struktur byte halaman pertama OGG untuk mengubah instruksi Sample Rate
+    const pageSegments = merged[26];
+    let packetLength = 0;
+    for (let s = 0; s < pageSegments; s++) {
+      packetLength += merged[27 + s];
+    }
+    const pageSize = 27 + pageSegments + packetLength;
+    const packetStart = 27 + pageSegments;
+
+    // Pastikan ini adalah struktur Ogg Vorbis Identification Packet yang valid
+    if (merged[0] === 0x4f && merged[1] === 0x67 && merged[2] === 0x67 && merged[3] === 0x53) { // "OggS"
+      if (merged[packetStart] === 0x01 && merged[packetStart+1] === 0x76 && merged[packetStart+2] === 0x6f) { // Vorbis ID
+        
+        // Hitung target sample rate baru (misal: 44100 * 2.3 = 101430 Hz)
+        const targetSr = Math.round(originalSr * speed);
+        
+        // Tulis ulang struktur data sample rate baru (4-byte UInt32 Little Endian pada offset paket ke-12)
+        merged[packetStart + 12] = targetSr & 0xff;
+        merged[packetStart + 13] = (targetSr >>> 8) & 0xff;
+        merged[packetStart + 14] = (targetSr >>> 16) & 0xff;
+        merged[packetStart + 15] = (targetSr >>> 24) & 0xff;
+        
+        // Kosongkan kolom checksum lama sebelum re-kalkulasi (Byte 22 sampai 25)
+        merged[22] = 0; merged[23] = 0; merged[24] = 0; merged[25] = 0;
+        
+        // Hitung ulang CRC32 khusus standar halaman OGG
+        const newCrc = computeOggCrc(merged, 0, pageSize);
+        
+        // Tulis checksum baru ke dalam file
+        merged[22] = newCrc & 0xff;
+        merged[23] = (newCrc >>> 8) & 0xff;
+        merged[24] = (newCrc >>> 16) & 0xff;
+        merged[25] = (newCrc >>> 24) & 0xff;
+      }
+    }
+
+    return new Blob([merged], { type: 'audio/ogg' });
+  }
+
+  window.convertAll = async function() {
+    if (!files.length) return;
+    stopPreview();
+    convBtn.disabled=true; prevBtn.disabled=true;
+    progWrap.style.display='block';
+    const speed   = parseFloat(spdSlider.value);
+    const db      = parseFloat(dbSlider.value);
+    const gain    = Math.pow(10, db/20);
+    const quality = parseInt(qSlider.value);
+    let doneCount = 0;
+
+    for (let i=0; i<files.length; i++) {
+      const item = files[i]; item.status='proc'; renderRows();
+      progLabel.textContent = `Memproses ${i+1}/${files.length}: ${item.file.name}`;
+      progPct.textContent   = Math.round((i/files.length)*100)+'%';
+      progFill.style.width  = Math.round((i/files.length)*100)+'%';
+      await new Promise(r=>setTimeout(r,20));
+      try {
+        const blob = await convertOne(item, speed, gain, quality);
+        const url  = URL.createObjectURL(blob);
+        const a    = document.createElement('a'); a.href=url;
+        a.download = item.file.name.replace(/\.[^/.]+$/, '') + '.ogg';
+        document.body.appendChild(a); a.click();
+        document.body.removeChild(a); URL.revokeObjectURL(url);
+        item.status='done'; doneCount++;
+      } catch(e) { item.status='err'; console.error(item.file.name, e); }
+      renderRows();
+    }
+
+    progLabel.textContent='Selesai!'; progPct.textContent='100%'; progFill.style.width='100%';
+    setTimeout(()=>{ progWrap.style.display='none'; }, 2500);
+    const inv=(1/speed).toFixed(3);
+    statusEl.textContent=`✓ ${doneCount}/${files.length} file OGG (Mod Header) diunduh · File Ringan · Putar di ${inv}× di Studio untuk Treble 100% Jernih`;
+    convBtn.disabled=false; prevBtn.disabled=false;
+  };
+})();
+</script>
+</body>
+</html>

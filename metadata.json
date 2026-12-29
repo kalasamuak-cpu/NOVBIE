@@ -1,0 +1,8 @@
+{
+  "name": "NOVBIE",
+  "description": "NOVBIE — Connect Beyond Distance. Modern real-time messaging app with Crimson Red and Electric Blue design, friend discovery by @username, group chat, WebRTC voice/video calls, and PWA support for Android, iPhone, and Desktop.",
+  "requestFramePermissions": ["camera", "microphone"],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
