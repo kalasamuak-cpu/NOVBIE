@@ -797,9 +797,16 @@ export async function uploadMediaFile(
     return await getDownloadURL(storageRef);
   } catch (err) {
     const code = (err as { code?: string })?.code || '';
-    if (code.includes('unauthorized') || code.includes('unknown') || code.includes('retry-limit')) {
+    if (
+      code.includes('unauthorized') ||
+      code.includes('unknown') ||
+      code.includes('retry-limit') ||
+      code.includes('bucket-not-found') ||
+      code.includes('project-not-found') ||
+      code.includes('quota-exceeded')
+    ) {
       throw new Error(
-        'Firebase Storage upload failed. Please ensure Firebase Storage is initialized and Storage Rules are enabled in Firebase Console.'
+        'Firebase Storage is not available or not yet enabled for project "novbie" (new default Storage buckets require Blaze plan in Firebase Console). Avatar presets and text messaging still work normally.'
       );
     }
     throw err;

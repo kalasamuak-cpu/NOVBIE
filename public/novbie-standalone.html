@@ -199,13 +199,13 @@ html[data-theme="light"] .bg-orb{opacity:.14;}
 // ============================================================
 
 const FIREBASE_CONFIG = {
-  projectId: "gen-lang-client-0489629127",
-  appId: "1:441701352288:web:7928354e9173afc8cc9405",
-  apiKey: "AIzaSyDUT7gn3yqiKep9MWdIy1nTSAohNGKY3h8",
-  authDomain: "gen-lang-client-0489629127.firebaseapp.com",
-  firestoreDatabaseId: "ai-studio-novbie-08f99172-a542-4876-b6ec-262f1cfa70f3",
-  storageBucket: "gen-lang-client-0489629127.firebasestorage.app",
-  messagingSenderId: "441701352288"
+  apiKey: "AIzaSyCrCdrKNr8_4is0ODWsunTNy3sJ5eHWYes",
+  authDomain: "novbie.firebaseapp.com",
+  projectId: "novbie",
+  storageBucket: "novbie.firebasestorage.app",
+  messagingSenderId: "227006441073",
+  appId: "1:227006441073:web:cf4c7b9fb9d4f117ceddd0",
+  measurementId: "G-69QB2TP24Y"
 };
 
 const PRESETS = {
@@ -431,7 +431,7 @@ async function initBackend() {
     ]);
     const app = appMod.getApps().length ? appMod.getApp() : appMod.initializeApp(FIREBASE_CONFIG);
     const auth = authMod.getAuth(app);
-    const db = fsMod.getFirestore(app, FIREBASE_CONFIG.firestoreDatabaseId);
+    const db = fsMod.getFirestore(app);
     const googleProvider = new authMod.GoogleAuthProvider();
     fb = { app, auth, db, googleProvider, ...authMod, ...fsMod };
 

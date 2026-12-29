@@ -148,19 +148,40 @@ export const AuthOnboarding: React.FC<AuthOnboardingProps> = ({
   const formatFirebaseAuthError = (err: unknown): string => {
     const code = (err as { code?: string })?.code || '';
     if (code === 'auth/operation-not-allowed') {
-      return 'Email/Password sign-in is not yet enabled in Firebase Console (Authentication -> Sign-in method -> Email/Password). Use Google Sign-In or enable Email/Password in Firebase Console.';
+      return 'This sign-in method is not enabled in Firebase Console (Authentication -> Sign-in method). Enable Email/Password or Google Sign-In for project "novbie".';
+    }
+    if (code === 'auth/unauthorized-domain') {
+      return 'This domain is not authorized for Firebase Authentication. Add this domain (e.g. kalasamuak-cpu.github.io) in Firebase Console -> Authentication -> Settings -> Authorized domains.';
     }
     if (code === 'auth/email-already-in-use') {
       return 'This email address is already registered. Try logging in instead.';
     }
+    if (code === 'auth/invalid-email') {
+      return 'Please enter a valid email address.';
+    }
+    if (code === 'auth/weak-password') {
+      return 'Password is too weak. Use at least 6 characters.';
+    }
+    if (code === 'auth/account-exists-with-different-credential') {
+      return 'An account already exists with this email using a different sign-in method. Sign in with your original method (Email/Password or Google).';
+    }
     if (code === 'auth/invalid-credential' || code === 'auth/wrong-password' || code === 'auth/user-not-found') {
       return 'Invalid email or password. Please check your credentials and try again.';
+    }
+    if (code === 'auth/user-disabled') {
+      return 'This account has been disabled.';
     }
     if (code === 'auth/too-many-requests') {
       return 'Too many attempts. Please wait a moment before trying again.';
     }
-    if (code === 'auth/popup-closed-by-user') {
-      return 'Google sign-in popup was closed before finishing.';
+    if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+      return 'Google sign-in was cancelled before finishing.';
+    }
+    if (code === 'auth/popup-blocked') {
+      return 'The sign-in popup was blocked by your browser. Allow popups for this site and try again.';
+    }
+    if (code === 'auth/network-request-failed') {
+      return 'Network error. Check your internet connection and try again.';
     }
     return err instanceof Error ? err.message : 'Authentication failed.';
   };

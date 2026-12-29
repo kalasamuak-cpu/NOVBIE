@@ -1,4 +1,4 @@
-import { initializeApp } from 'firebase/app';
+import { getApp, getApps, initializeApp } from 'firebase/app';
 import {
   browserLocalPersistence,
   browserSessionPersistence,
@@ -12,14 +12,14 @@ import { doc, getDocFromServer, getFirestore } from 'firebase/firestore';
 import { getStorage } from 'firebase/storage';
 import firebaseConfig from '../firebase-applet-config.json';
 
-const app = initializeApp(firebaseConfig);
+const app = getApps().length ? getApp() : initializeApp(firebaseConfig);
 
 export const auth = getAuth(app);
 export const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: 'select_account' });
 
-// Explicit database ID required by AI Studio Enterprise Firestore provisioning.
-export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+// Cloud Firestore (default) database in Jakarta (asia-southeast2) for project "novbie".
+export const db = getFirestore(app);
 export const storage = getStorage(app);
 
 // Safari iOS & Private Browsing resilient Auth persistence configuration

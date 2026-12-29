@@ -5,7 +5,6 @@ import {
   doc,
   limit,
   onSnapshot,
-  orderBy,
   query,
   serverTimestamp,
   setDoc,
@@ -22,7 +21,15 @@ import {
   Sun,
   Users,
 } from 'lucide-react';
-import { auth, db, handleFirestoreError, OperationType, safeStorageGet, safeStorageSet } from './firebase';
+import {
+  auth,
+  db,
+  extractTimestampMs,
+  handleFirestoreError,
+  OperationType,
+  safeStorageGet,
+  safeStorageSet,
+} from './firebase';
 import { AuthOnboarding } from './components/AuthOnboarding';
 import { Avatar } from './components/Avatar';
 import { CallsView } from './components/CallsView';
@@ -184,10 +191,18 @@ function NovbieShell() {
       query(
         collection(db, 'conversations'),
         where('participantIds', 'array-contains', currentUid),
-        orderBy('updatedAt', 'desc'),
         limit(50)
       ),
-      (snap) => setConversations(snap.docs.map((d) => d.data() as Conversation)),
+      (snap) => {
+        const list = snap.docs
+          .map((d) => d.data() as Conversation)
+          .sort(
+            (a, b) =>
+              extractTimestampMs(b.updatedAt || b.lastMessageAt || b.createdAt) -
+              extractTimestampMs(a.updatedAt || a.lastMessageAt || a.createdAt)
+          );
+        setConversations(list);
+      },
       (err) => handleFirestoreError(err, OperationType.LIST, 'conversations')
     );
 
@@ -195,10 +210,14 @@ function NovbieShell() {
       query(
         collection(db, 'notifications'),
         where('userId', '==', currentUid),
-        orderBy('createdAt', 'desc'),
         limit(50)
       ),
-      (snap) => setNotifications(snap.docs.map((d) => d.data() as NotificationItem)),
+      (snap) => {
+        const list = snap.docs
+          .map((d) => d.data() as NotificationItem)
+          .sort((a, b) => extractTimestampMs(b.createdAt) - extractTimestampMs(a.createdAt));
+        setNotifications(list);
+      },
       (err) => handleFirestoreError(err, OperationType.LIST, 'notifications')
     );
 
@@ -206,11 +225,12 @@ function NovbieShell() {
       query(
         collection(db, 'calls'),
         where('participantIds', 'array-contains', currentUid),
-        orderBy('createdAt', 'desc'),
         limit(30)
       ),
       (snap) => {
-        const list = snap.docs.map((d) => d.data() as CallSession);
+        const list = snap.docs
+          .map((d) => d.data() as CallSession)
+          .sort((a, b) => extractTimestampMs(b.createdAt) - extractTimestampMs(a.createdAt));
         setCalls(list);
         const incomingRing = list.find(
           (c) => c.calleeId === currentUid && c.status === 'ringing'
