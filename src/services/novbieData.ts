@@ -24,6 +24,7 @@ import {
   toggleReactionMap,
   validateUsername,
 } from '../logic/chatEngine';
+import { normalizeUserProfile } from '../logic/timestamp';
 import type {
   CallSession,
   ChatMessage,
@@ -131,7 +132,7 @@ export async function findUserByUsername(rawUsername: string): Promise<UserProfi
 
     const userSnap = await getDoc(doc(db, 'users', targetUid));
     if (!userSnap.exists()) return null;
-    return userSnap.data() as UserProfile;
+    return normalizeUserProfile(userSnap.id, userSnap.data());
   } catch (err) {
     handleFirestoreError(err, OperationType.GET, `usernames/${checked.clean}`);
   }
@@ -140,7 +141,7 @@ export async function findUserByUsername(rawUsername: string): Promise<UserProfi
 export async function getUserProfileById(uid: string): Promise<UserProfile | null> {
   try {
     const snap = await getDoc(doc(db, 'users', uid));
-    return snap.exists() ? (snap.data() as UserProfile) : null;
+    return snap.exists() ? normalizeUserProfile(snap.id, snap.data()) : null;
   } catch (err) {
     handleFirestoreError(err, OperationType.GET, `users/${uid}`);
   }

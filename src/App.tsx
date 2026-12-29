@@ -35,8 +35,10 @@ import {
   normalizeCallSession,
   normalizeConversation,
   normalizeNotificationItem,
+  normalizeUserProfile,
   safeTimestampToMillis,
 } from './logic/timestamp';
+import { useAppVersionUpdate } from './hooks/useAppVersionUpdate';
 import { AuthOnboarding } from './components/AuthOnboarding';
 import { Avatar } from './components/Avatar';
 import { CallsView } from './components/CallsView';
@@ -124,6 +126,9 @@ function NovbieShell() {
   const [profilesCache, setProfilesCache] = useState<Record<string, UserProfile>>({});
   const [activeCall, setActiveCall] = useState<CallSession | null>(null);
   const [toast, setToast] = useState<ToastAlert | null>(null);
+  const [updateDismissed, setUpdateDismissed] = useState(false);
+
+  const { updateAvailable, refreshAppCache } = useAppVersionUpdate();
 
   const tabRef = useRef<AppTab>(tab);
   const activeConvIdRef = useRef<string | null>(activeConvId);
@@ -220,8 +225,14 @@ function NovbieShell() {
       (snap) => {
         setProfileLoading(false);
         if (snap.exists()) {
-          setCurrentUser(snap.data() as UserProfile);
-          setNeedsUsernameOnboarding(false);
+          const normalized = normalizeUserProfile(snap.id, snap.data());
+          if (normalized) {
+            setCurrentUser(normalized);
+            setNeedsUsernameOnboarding(false);
+          } else {
+            setCurrentUser(null);
+            setNeedsUsernameOnboarding(true);
+          }
         } else {
           setCurrentUser(null);
           setNeedsUsernameOnboarding(true);
@@ -609,7 +620,9 @@ function NovbieShell() {
                 <button
                   key={item.id}
                   type="button"
+                  title={item.label}
                   aria-label={item.label}
+                  aria-current={active ? 'page' : undefined}
                   onClick={() => setTab(item.id)}
                   className={`relative w-12 h-12 rounded-2xl flex items-center justify-center transition-colors ${
                     active
@@ -617,6 +630,12 @@ function NovbieShell() {
                       : 'text-slate-500 dark:text-[#929BAE] hover:bg-slate-100 dark:hover:bg-white/10 hover:text-slate-900 dark:hover:text-[#F5F6FC]'
                   }`}
                 >
+                  {active && (
+                    <span
+                      aria-hidden="true"
+                      className="absolute -left-4 top-1/2 -translate-y-1/2 w-1 h-6 rounded-r-full bg-[#3478FF]"
+                    />
+                  )}
                   {item.icon}
                   {item.badge && item.badge > 0 ? (
                     <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-[#E83F59] text-[10px] font-bold text-[#F5F6FC] flex items-center justify-center tabular-nums">
@@ -701,6 +720,7 @@ function NovbieShell() {
               friends={friends}
               conversations={conversations}
               notifications={notifications}
+              profiles={profilesCache}
               onNavigate={setTab}
               onOpenChat={(convId) => {
                 setActiveConvId(convId);
@@ -746,6 +766,7 @@ function NovbieShell() {
               currentUser={currentUser}
               calls={calls}
               friends={friends}
+              profiles={profilesCache}
               onStartCall={(uid, kind) => void handleStartCallWithFriend(uid, kind)}
             />
           </ErrorBoundary>
@@ -793,6 +814,7 @@ function NovbieShell() {
               <button
                 key={item.id}
                 type="button"
+                aria-current={active ? 'page' : undefined}
                 onClick={() => setTab(item.id)}
                 className={`relative flex flex-col items-center justify-center py-2 min-h-[54px] transition-colors ${
                   active ? 'text-[#3478FF]' : 'text-slate-500 dark:text-[#929BAE]'
@@ -859,6 +881,32 @@ function NovbieShell() {
             }}
           />
         </ErrorBoundary>
+      )}
+
+      {updateAvailable && !updateDismissed && (
+        <div
+          role="status"
+          className="fixed bottom-20 md:bottom-5 left-1/2 -translate-x-1/2 z-[55] max-w-sm w-[calc(100%-2rem)] rounded-2xl border border-[#3478FF]/40 bg-[#0B1221]/95 text-[#F5F6FC] p-3 shadow-2xl backdrop-blur-xl flex items-center justify-between gap-3"
+        >
+          <span className="text-xs font-semibold">A new version of NOVBIE is ready.</span>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => void refreshAppCache()}
+              className="rounded-xl bg-[#3478FF] px-3 py-1.5 text-[11px] font-bold text-[#F5F6FC] hover:bg-[#2866DE]"
+            >
+              Apply update
+            </button>
+            <button
+              type="button"
+              aria-label="Dismiss update banner"
+              onClick={() => setUpdateDismissed(true)}
+              className="p-1 text-[#929BAE] hover:text-[#F5F6FC]"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
       )}
 
       <OfflineIndicator />

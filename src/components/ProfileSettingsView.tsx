@@ -15,12 +15,15 @@ import {
   LogOut,
   MailCheck,
   Moon,
+  RefreshCw,
   Shield,
   Sun,
   Trash2,
   Upload,
 } from 'lucide-react';
 import { auth, db } from '../firebase';
+import { useAppVersionUpdate } from '../hooks/useAppVersionUpdate';
+import { formatRelativeDate } from '../logic/timestamp';
 import {
   changeUserUsername,
   updateUserProfileFields,
@@ -58,6 +61,16 @@ export const ProfileSettingsView: React.FC<ProfileSettingsViewProps> = ({
   const [statusMsg, setStatusMsg] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const {
+    appVersion,
+    buildId,
+    updateAvailable,
+    checking: checkingUpdate,
+    statusMessage: updateStatusMsg,
+    checkForUpdates,
+    refreshAppCache,
+  } = useAppVersionUpdate();
+  const lastSeenLabel = formatRelativeDate(currentUser.lastSeen);
 
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -152,17 +165,33 @@ export const ProfileSettingsView: React.FC<ProfileSettingsViewProps> = ({
   };
 
   const handleRefreshVerification = async () => {
-    await firebaseUser.reload();
-    setStatusMsg(
-      firebaseUser.emailVerified
-        ? 'Your email is verified.'
-        : 'Still unverified. Click the link sent to your email.'
-    );
+    setBusy(true);
+    setErrorMsg('');
+    try {
+      await firebaseUser.reload();
+      setStatusMsg(
+        firebaseUser.emailVerified
+          ? 'Your email is verified.'
+          : 'Still unverified. Click the link sent to your email.'
+      );
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Unable to refresh verification status.');
+    } finally {
+      setBusy(false);
+    }
   };
 
   const handleLogout = async () => {
-    await updateUserProfileFields(currentUser.uid, { online: false }).catch(() => {});
-    await signOut(auth);
+    setBusy(true);
+    setErrorMsg('');
+    try {
+      await updateUserProfileFields(currentUser.uid, { online: false }).catch(() => {});
+      await signOut(auth);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Unable to sign out right now.');
+    } finally {
+      setBusy(false);
+    }
   };
 
   const handleDeleteAccount = async () => {
@@ -235,6 +264,11 @@ export const ProfileSettingsView: React.FC<ProfileSettingsViewProps> = ({
                   <span>{currentUser.novbieId}</span>
                   {copiedId ? <Check className="w-3.5 h-3.5 text-[#3478FF]" /> : <Copy className="w-3.5 h-3.5" />}
                 </button>
+                {lastSeenLabel && (
+                  <span className="text-slate-500 dark:text-[#929BAE]">
+                    Last active: {lastSeenLabel}
+                  </span>
+                )}
               </div>
               <div className="flex items-center gap-2 flex-wrap pt-1">
                 {Object.entries(AVATAR_PRESETS).map(([key, item]) => (
@@ -412,10 +446,53 @@ export const ProfileSettingsView: React.FC<ProfileSettingsViewProps> = ({
           </form>
         </section>
 
+        {/* About & Version / Cache Recovery */}
+        <section className="rounded-3xl novbie-glass p-6 space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <h2 className="text-sm font-bold text-slate-900 dark:text-[#F5F6FC]">
+                About NOVBIE
+              </h2>
+              <p className="mt-0.5 text-xs text-slate-600 dark:text-[#929BAE] font-mono">
+                NOVBIE v{appVersion} · Build ID: {buildId}
+              </p>
+              <p className="mt-1 text-[11px] text-slate-500 dark:text-[#929BAE]">
+                Firebase Project: novbie (asia-southeast2 · Spark Free)
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                disabled={checkingUpdate}
+                onClick={() => void checkForUpdates()}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 dark:border-white/15 px-3.5 py-2 text-xs font-semibold text-slate-700 dark:text-[#F5F6FC] hover:border-[#3478FF]/40 min-h-[40px]"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 text-[#3478FF] ${checkingUpdate ? 'animate-spin' : ''}`} />
+                <span>{checkingUpdate ? 'Checking...' : 'Check updates'}</span>
+              </button>
+              <button
+                type="button"
+                disabled={checkingUpdate}
+                onClick={() => void refreshAppCache()}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[#3478FF]/12 border border-[#3478FF]/30 px-3.5 py-2 text-xs font-semibold text-[#3478FF] hover:bg-[#3478FF]/20 min-h-[40px]"
+              >
+                <span>{updateAvailable ? 'Apply update' : 'Refresh app cache'}</span>
+              </button>
+            </div>
+          </div>
+          {updateStatusMsg && (
+            <p className="text-xs text-[#3478FF]">{updateStatusMsg}</p>
+          )}
+          <p className="text-[11px] text-slate-500 dark:text-[#929BAE]">
+            Refreshing app cache fetches the latest bundle without deleting your login session or Firestore data.
+          </p>
+        </section>
+
         {/* Account Actions */}
         <section className="rounded-3xl novbie-glass p-6 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
           <button
             type="button"
+            disabled={busy}
             onClick={() => void handleLogout()}
             className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 dark:border-white/15 px-5 py-2.5 text-sm font-semibold text-slate-800 dark:text-[#F5F6FC] hover:bg-slate-100 dark:hover:bg-white/5 min-h-[44px]"
           >

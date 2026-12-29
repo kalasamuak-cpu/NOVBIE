@@ -1,0 +1,42 @@
+{
+  "packageId": "com.novbie.app",
+  "host": "kalasamuak-cpu.github.io",
+  "name": "NOVBIE",
+  "launcherName": "NOVBIE",
+  "display": "standalone",
+  "themeColor": "#080D19",
+  "themeColorDark": "#080D19",
+  "navigationColor": "#080D19",
+  "navigationColorDark": "#080D19",
+  "navigationDividerColor": "#080D19",
+  "navigationDividerColorDark": "#080D19",
+  "backgroundColor": "#080D19",
+  "enableNotifications": true,
+  "startUrl": "/NOVBIE/",
+  "iconUrl": "https://kalasamuak-cpu.github.io/NOVBIE/pwa-512x512.png",
+  "maskableIconUrl": "https://kalasamuak-cpu.github.io/NOVBIE/pwa-maskable-512x512.png",
+  "splashScreenFadeOutDuration": 300,
+  "signingKey": {
+    "path": "./novbie-release-key.keystore",
+    "alias": "novbie"
+  },
+  "appVersionName": "1.0.0",
+  "appVersionCode": 1,
+  "shortcuts": [],
+  "generatorApp": "bubblewrap-cli",
+  "webManifestUrl": "https://kalasamuak-cpu.github.io/NOVBIE/manifest.webmanifest",
+  "fallbackType": "customtabs",
+  "features": {},
+  "alphaDependencies": {
+    "enabled": false
+  },
+  "enableSiteSettingsShortcut": true,
+  "isChromeOSOnly": false,
+  "isMetaQuest": false,
+  "minSdkVersion": 24,
+  "orientation": "portrait",
+  "fingerprints": [],
+  "additionalTrustedOrigins": [],
+  "retainedBundles": [],
+  "appVersion": "1.0.0"
+}

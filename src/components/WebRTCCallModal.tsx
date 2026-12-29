@@ -522,7 +522,15 @@ export const WebRTCCallModal: React.FC<WebRTCCallModalProps> = ({
           </div>
         ) : (
           <div className="text-center space-y-4">
-            <Avatar name={peerName} photoURL={peerPhoto} size="xl" />
+            <div className="relative inline-flex items-center justify-center">
+              {liveCall.status === 'ringing' && (
+                <span
+                  aria-hidden="true"
+                  className="absolute inset-0 -m-3 rounded-full border-2 border-[#3478FF]/50 animate-ping"
+                />
+              )}
+              <Avatar name={peerName} photoURL={peerPhoto} size="xl" />
+            </div>
             <h2 className="text-2xl font-bold">{peerName}</h2>
             <p className="text-sm text-[#929BAE]">
               {liveCall.status === 'active'

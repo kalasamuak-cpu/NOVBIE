@@ -13,6 +13,7 @@ import {
   normalizeChatMessage,
   normalizeConversation,
   normalizeNotificationItem,
+  normalizeUserProfile,
   safeTimestampToMillis,
   sortByTimestampDesc,
   sortMessagesChronologically,
@@ -300,4 +301,42 @@ test('normalizeConversation and normalizeCallSession handle missing or malformed
   assert.equal(call.status, 'ended');
   assert.equal(call.durationSec, 0);
   assert.equal(call.createdAt, undefined);
+});
+
+test('normalizeUserProfile and throwing toMillis/toDate methods never crash', () => {
+  const throwingTs = {
+    toMillis() {
+      throw new TypeError("Cannot read properties of undefined (reading 'seconds')");
+    },
+    toDate() {
+      throw new TypeError("Cannot read properties of undefined (reading 'seconds')");
+    },
+  };
+  assert.equal(safeTimestampToMillis(throwingTs), 0);
+
+  const throwingWithFallback = {
+    seconds: 1_735_000_000,
+    nanoseconds: 0,
+    toMillis() {
+      throw new TypeError('detached this');
+    },
+  };
+  assert.equal(safeTimestampToMillis(throwingWithFallback), 1_735_000_000_000);
+
+  assert.equal(normalizeUserProfile('u_bad', null), null);
+  const p = normalizeUserProfile('u_legacy', {
+    username: 'alex',
+    online: true,
+    lastSeen: throwingTs,
+    createdAt: undefined,
+  });
+  assert.ok(p);
+  assert.equal(p.uid, 'u_legacy');
+  assert.equal(p.displayName, 'alex');
+  assert.equal(p.showOnline, true);
+  assert.equal(p.showLastSeen, true);
+  assert.equal(p.readReceipts, true);
+  assert.equal(p.lastSeen, undefined);
+  assert.equal(p.createdAt, undefined);
+  assert.ok(p.novbieId.startsWith('NVB-'));
 });

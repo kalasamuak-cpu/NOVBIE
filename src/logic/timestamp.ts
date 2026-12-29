@@ -4,6 +4,7 @@ import type {
   Conversation,
   MessageKind,
   NotificationItem,
+  UserProfile,
 } from '../types/novbie';
 
 export const PRESENCE_STALE_MS = 3 * 60 * 1000; // 3 minutes best-effort Firestore heartbeat window
@@ -369,6 +370,36 @@ export function normalizeCallSession(docId: string, raw: unknown): CallSession |
       typeof raw.durationSec === 'number' && Number.isFinite(raw.durationSec) && raw.durationSec >= 0
         ? raw.durationSec
         : 0,
+    createdAt: safeTimestampToMillis(raw.createdAt) > 0 ? raw.createdAt : undefined,
+    updatedAt: safeTimestampToMillis(raw.updatedAt) > 0 ? raw.updatedAt : undefined,
+  };
+}
+
+export function normalizeUserProfile(docId: string, raw: unknown): UserProfile | null {
+  if (!docId || !isPlainObject(raw)) return null;
+  const uid = typeof raw.uid === 'string' && raw.uid.trim() ? raw.uid : docId;
+  const username = typeof raw.username === 'string' ? raw.username.trim() : '';
+  const displayName =
+    typeof raw.displayName === 'string' && raw.displayName.trim()
+      ? raw.displayName.trim()
+      : username || 'NOVBIE User';
+  const novbieId =
+    typeof raw.novbieId === 'string' && raw.novbieId.trim()
+      ? raw.novbieId.trim()
+      : `NVB-${uid.replace(/[^a-zA-Z0-9]/g, '').toUpperCase().slice(0, 8)}`;
+
+  return {
+    uid,
+    novbieId,
+    username,
+    displayName,
+    bio: typeof raw.bio === 'string' ? raw.bio : '',
+    photoURL: typeof raw.photoURL === 'string' ? raw.photoURL : '',
+    online: Boolean(raw.online),
+    showOnline: raw.showOnline !== false,
+    showLastSeen: raw.showLastSeen !== false,
+    readReceipts: raw.readReceipts !== false,
+    lastSeen: safeTimestampToMillis(raw.lastSeen) > 0 ? raw.lastSeen : undefined,
     createdAt: safeTimestampToMillis(raw.createdAt) > 0 ? raw.createdAt : undefined,
     updatedAt: safeTimestampToMillis(raw.updatedAt) > 0 ? raw.updatedAt : undefined,
   };

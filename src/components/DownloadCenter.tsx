@@ -1,5 +1,6 @@
 import React from 'react';
-import { ArrowLeft, Download, ExternalLink, Globe, Share, ShieldAlert, Smartphone } from 'lucide-react';
+import { ArrowLeft, Download, ExternalLink, Globe, Package, Share, ShieldAlert, Smartphone } from 'lucide-react';
+import { APP_BUILD_ID, APP_VERSION } from '../hooks/useAppVersionUpdate';
 import { NovbieLogo } from './NovbieLogo';
 import { PWAInstallButton } from './PWAInstallButton';
 
@@ -28,10 +29,10 @@ export const DownloadCenter: React.FC<DownloadCenterProps> = ({ onBack }) => {
             <NovbieLogo size={56} />
             <div>
               <h1 className="text-2xl sm:text-3xl font-bold text-slate-900 dark:text-[#F5F6FC]">
-                Download NOVBIE
+                Install NOVBIE
               </h1>
               <p className="text-sm text-slate-600 dark:text-[#929BAE]">
-                Connect Beyond Distance. · Version 2.0.0 · Web &amp; PWA
+                Connect Beyond Distance. · v{APP_VERSION} ({APP_BUILD_ID})
               </p>
             </div>
           </div>
@@ -40,11 +41,11 @@ export const DownloadCenter: React.FC<DownloadCenterProps> = ({ onBack }) => {
             <PWAInstallButton />
             <a
               href={`${import.meta.env.BASE_URL}novbie-standalone.html`}
-              download="index.html"
+              download="novbie-offline-demo.html"
               className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 dark:border-white/15 bg-white dark:bg-[#080D19] px-4 py-2.5 text-sm font-semibold text-slate-800 dark:text-[#F5F6FC] hover:border-[#3478FF]/40 min-h-[44px]"
             >
               <Download className="w-4 h-4 text-[#E83F59]" />
-              <span>Download Offline Demo HTML</span>
+              <span>Offline Demo HTML</span>
             </a>
           </div>
         </section>
@@ -57,9 +58,9 @@ export const DownloadCenter: React.FC<DownloadCenterProps> = ({ onBack }) => {
               <h2>Android (Chrome &amp; Samsung Internet)</h2>
             </div>
             <ol className="space-y-2 text-xs sm:text-sm text-slate-600 dark:text-[#929BAE] list-decimal list-inside leading-relaxed">
-              <li>Open NOVBIE in Google Chrome or Samsung Internet on Android 10–16+.</li>
-              <li>Tap <strong>Install NOVBIE App</strong> above or open browser menu &rarr; <strong>Install app</strong>.</li>
-              <li>Launch NOVBIE directly from your Home Screen in standalone full-screen mode.</li>
+              <li>Open <strong>https://kalasamuak-cpu.github.io/NOVBIE/</strong> in Chrome.</li>
+              <li>Tap <strong>Install NOVBIE App</strong> above or browser menu &rarr; <strong>Install app</strong>.</li>
+              <li>Launch NOVBIE directly from your Home Screen in standalone mode.</li>
             </ol>
           </section>
 
@@ -69,12 +70,51 @@ export const DownloadCenter: React.FC<DownloadCenterProps> = ({ onBack }) => {
               <h2>iPhone &amp; iPad (Safari iOS 18–27)</h2>
             </div>
             <ol className="space-y-2 text-xs sm:text-sm text-slate-600 dark:text-[#929BAE] list-decimal list-inside leading-relaxed">
-              <li>Open the deployed public HTTPS NOVBIE URL in <strong>Safari</strong>.</li>
+              <li>Open the GitHub Pages HTTPS NOVBIE URL in <strong>Safari</strong>.</li>
               <li>Tap the <strong>Share</strong> button in the Safari toolbar.</li>
-              <li>Tap <strong>Add to Home Screen</strong> &rarr; <strong>Add</strong> for full-screen Dynamic Island &amp; safe-area support.</li>
+              <li>Tap <strong>Add to Home Screen</strong> &rarr; <strong>Add</strong> for full-screen safe-area support.</li>
             </ol>
           </section>
         </div>
+
+        {/* Honest Android APK / TWA Packaging Status */}
+        <section className="rounded-2xl novbie-glass p-6 space-y-3">
+          <div className="flex items-start gap-3">
+            <Package className="w-5 h-5 text-[#3478FF] shrink-0 mt-0.5" />
+            <div className="space-y-1.5 min-w-0">
+              <h2 className="text-sm sm:text-base font-bold text-slate-900 dark:text-[#F5F6FC]">
+                Android APK (TWA / PWABuilder) Status
+              </h2>
+              <p className="text-xs sm:text-sm text-slate-600 dark:text-[#929BAE] leading-relaxed">
+                Signed Android APK binaries are packaged outside the browser via PWABuilder or Bubblewrap using package ID{' '}
+                <code className="font-mono px-1.5 py-0.5 rounded bg-slate-100 dark:bg-white/5 text-[#3478FF]">com.novbie.app</code>{' '}
+                and manifest{' '}
+                <code className="font-mono px-1.5 py-0.5 rounded bg-slate-100 dark:bg-white/5 break-all text-slate-800 dark:text-[#F5F6FC]">
+                  https://kalasamuak-cpu.github.io/NOVBIE/manifest.webmanifest
+                </code>
+                . Publish signed APKs through GitHub Releases rather than committing binaries to source control.
+              </p>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-2 text-[11px]">
+                <div className="rounded-xl border border-slate-200 dark:border-white/10 p-2.5">
+                  <div className="text-slate-500 dark:text-[#929BAE]">Package ID</div>
+                  <div className="font-mono font-semibold text-slate-900 dark:text-[#F5F6FC] truncate">com.novbie.app</div>
+                </div>
+                <div className="rounded-xl border border-slate-200 dark:border-white/10 p-2.5">
+                  <div className="text-slate-500 dark:text-[#929BAE]">Version</div>
+                  <div className="font-mono font-semibold text-slate-900 dark:text-[#F5F6FC]">{APP_VERSION} (code 1)</div>
+                </div>
+                <div className="rounded-xl border border-slate-200 dark:border-white/10 p-2.5">
+                  <div className="text-slate-500 dark:text-[#929BAE]">Min Android</div>
+                  <div className="font-mono font-semibold text-slate-900 dark:text-[#F5F6FC]">API 24+ (Android 7)</div>
+                </div>
+                <div className="rounded-xl border border-slate-200 dark:border-white/10 p-2.5">
+                  <div className="text-slate-500 dark:text-[#929BAE]">Binary APK</div>
+                  <div className="font-semibold text-[#E83F59]">Package via PWABuilder</div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
 
         {/* Standalone Offline HTML & Safari 403 Transparency Notes */}
         <section className="rounded-2xl novbie-glass p-6 space-y-4">
@@ -82,10 +122,10 @@ export const DownloadCenter: React.FC<DownloadCenterProps> = ({ onBack }) => {
             <Globe className="w-5 h-5 text-[#3478FF] shrink-0 mt-0.5" />
             <div className="space-y-1">
               <h3 className="text-sm font-bold text-slate-900 dark:text-[#F5F6FC]">
-                Offline Single-File Demo (index.html)
+                Offline Single-File Demo (Local Only)
               </h3>
               <p className="text-xs sm:text-sm text-slate-600 dark:text-[#929BAE] leading-relaxed">
-                Downloading <code>index.html</code> gives you a self-contained single-file offline demo stored in local browser storage. It is designed strictly for local offline exploration and cannot register shared accounts or message other people across devices—real cross-device messaging requires the hosted NOVBIE web app / PWA connected to Firebase.
+                This standalone HTML file is strictly a local browser demo and cannot register shared accounts or message other users across devices. Real cross-device messaging requires the hosted NOVBIE web app / PWA connected to Firebase.
               </p>
               <div className="pt-2">
                 <a
@@ -108,7 +148,7 @@ export const DownloadCenter: React.FC<DownloadCenterProps> = ({ onBack }) => {
                 iPhone Safari 403 / Security Cookie Note
               </h3>
               <p className="text-xs sm:text-sm text-slate-600 dark:text-[#929BAE] leading-relaxed">
-                Preview URLs hosted behind Google Cloud Run / AI Studio authentication proxies (<code>*.run.app</code>) require cross-site Google session cookies that iOS Safari Intelligent Tracking Prevention blocks by default, causing HTTP 403 or cookie errors. Deploy the built <code>dist/</code> bundle to a public HTTPS origin (such as GitHub Pages or Firebase Hosting) for frictionless iPhone Safari access without proxy cookies.
+                Preview URLs hosted behind authentication proxies (<code>*.run.app</code>) require cross-site session cookies that iOS Safari blocks by default. Always install and test on iPhone using the public HTTPS GitHub Pages URL.
               </p>
             </div>
           </div>

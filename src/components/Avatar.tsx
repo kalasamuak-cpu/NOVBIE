@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 
 export const AVATAR_PRESETS: Record<string, { label: string; gradient: string }> = {
   'preset:crimson-electric': {
@@ -44,6 +44,10 @@ export const Avatar: React.FC<AvatarProps> = ({
 }) => {
   const [imgFailed, setImgFailed] = useState(false);
 
+  useEffect(() => {
+    setImgFailed(false);
+  }, [photoURL]);
+
   const initials = (name || 'N')
     .trim()
     .split(/\s+/)
@@ -60,6 +64,7 @@ export const Avatar: React.FC<AvatarProps> = ({
         <img
           src={photoURL}
           alt={`${name} avatar`}
+          loading="lazy"
           referrerPolicy="no-referrer"
           onError={() => setImgFailed(true)}
           className={`${SIZE_MAP[size]} rounded-full object-cover border border-slate-200 dark:border-white/15 bg-[#101A2D]`}

@@ -290,11 +290,45 @@ function initials(name = "N") {
   const p = name.trim().split(/\s+/).filter(Boolean);
   return ((p[0]?.[0] || "N") + (p[1]?.[0] || "")).toUpperCase();
 }
+function safeTsMs(value) {
+  if (value === null || value === undefined) return 0;
+  if (typeof value === "number") return Number.isFinite(value) && value > 0 ? (value < 1e11 ? value * 1000 : value) : 0;
+  if (typeof value === "string") {
+    const t = value.trim();
+    if (!t) return 0;
+    const n = Number(t);
+    if (Number.isFinite(n) && n > 0) return n < 1e11 ? n * 1000 : n;
+    const p = Date.parse(t);
+    return Number.isFinite(p) && p > 0 ? p : 0;
+  }
+  if (value instanceof Date) {
+    const ms = value.getTime();
+    return Number.isFinite(ms) && ms > 0 ? ms : 0;
+  }
+  if (typeof value === "object") {
+    if (typeof value.toMillis === "function") {
+      try { const ms = value.toMillis(); if (typeof ms === "number" && Number.isFinite(ms) && ms > 0) return ms; } catch {}
+    }
+    if (typeof value.toDate === "function") {
+      try { const d = value.toDate(); if (d instanceof Date) { const ms = d.getTime(); if (Number.isFinite(ms) && ms > 0) return ms; } } catch {}
+    }
+    const sec = typeof value.seconds === "number" ? value.seconds : (typeof value._seconds === "number" ? value._seconds : undefined);
+    const ns = typeof value.nanoseconds === "number" ? value.nanoseconds : (typeof value._nanoseconds === "number" ? value._nanoseconds : 0);
+    if (sec !== undefined && Number.isFinite(sec)) {
+      const ms = Math.floor(sec * 1000 + (Number.isFinite(ns) ? ns : 0) / 1e6);
+      return Number.isFinite(ms) && ms > 0 ? ms : 0;
+    }
+  }
+  return 0;
+}
 function fmtTime(ts) {
-  if (!ts) return "";
-  const d = ts?.toDate ? ts.toDate() : new Date(ts);
-  if (isNaN(d.getTime())) return "";
-  return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  const ms = safeTsMs(ts);
+  if (!ms) return "";
+  try {
+    const d = new Date(ms);
+    if (isNaN(d.getTime())) return "";
+    return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  } catch { return ""; }
 }
 function avatarHtml(profile, size = 42, showDot = false) {
   const photo = profile?.photoURL || "preset:crimson-electric";
@@ -539,8 +573,8 @@ function subscribeCloudData(uid) {
 
   unsubs.push(onSnapshot(query(collection(db, "conversations"), where("participantIds", "array-contains", uid), limit(50)), snap => {
     state.conversations = snap.docs.map(d => d.data()).sort((a, b) => {
-      const ta = a.lastMessageAt?.toMillis ? a.lastMessageAt.toMillis() : (a.createdAt?.toMillis ? a.createdAt.toMillis() : 0);
-      const tb = b.lastMessageAt?.toMillis ? b.lastMessageAt.toMillis() : (b.createdAt?.toMillis ? b.createdAt.toMillis() : 0);
+      const ta = safeTsMs(a.lastMessageAt) || safeTsMs(a.updatedAt) || safeTsMs(a.createdAt);
+      const tb = safeTsMs(b.lastMessageAt) || safeTsMs(b.updatedAt) || safeTsMs(b.createdAt);
       return tb - ta;
     });
     state.conversations.forEach(c => {
@@ -557,12 +591,12 @@ function subscribeCloudData(uid) {
   }, err => handleFsError(err, "list", "conversations")));
 
   unsubs.push(onSnapshot(query(collection(db, "notifications"), where("userId", "==", uid), limit(40)), snap => {
-    state.notifications = snap.docs.map(d => d.data()).sort((a, b) => (b.createdAt?.toMillis?.() || 0) - (a.createdAt?.toMillis?.() || 0));
+    state.notifications = snap.docs.map(d => d.data()).sort((a, b) => safeTsMs(b.createdAt) - safeTsMs(a.createdAt));
     render();
   }, err => handleFsError(err, "list", "notifications")));
 
   unsubs.push(onSnapshot(query(collection(db, "calls"), where("participantIds", "array-contains", uid), limit(30)), snap => {
-    state.calls = snap.docs.map(d => d.data()).sort((a, b) => (b.createdAt?.toMillis?.() || 0) - (a.createdAt?.toMillis?.() || 0));
+    state.calls = snap.docs.map(d => d.data()).sort((a, b) => safeTsMs(b.createdAt) - safeTsMs(a.createdAt));
     render();
   }, err => handleFsError(err, "list", "calls")));
 }

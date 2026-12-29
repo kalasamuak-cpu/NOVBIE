@@ -7,9 +7,25 @@ import { VitePWA } from 'vite-plugin-pwa';
 
 export default defineConfig(({ command, mode }) => {
   const base = command === 'build' || mode === 'production' ? '/NOVBIE/' : '/';
+  let appVersion = '1.0.0';
+  try {
+    const pkgRaw = fs.readFileSync(path.resolve(import.meta.dirname, 'package.json'), 'utf8');
+    const pkg = JSON.parse(pkgRaw) as { version?: string };
+    if (pkg.version) appVersion = pkg.version;
+  } catch {
+    // fallback to default version
+  }
+  const buildId =
+    process.env.GITHUB_SHA?.slice(0, 7) ||
+    process.env.VITE_BUILD_ID?.slice(0, 7) ||
+    new Date().toISOString().slice(0, 10).replace(/-/g, '');
 
   return {
     base,
+    define: {
+      __APP_VERSION__: JSON.stringify(appVersion),
+      __BUILD_ID__: JSON.stringify(buildId),
+    },
     plugins: [
       react(),
       tailwindcss(),
@@ -21,6 +37,8 @@ export default defineConfig(({ command, mode }) => {
           name: 'NOVBIE — Connect Beyond Distance.',
           short_name: 'NOVBIE',
           description: 'Real-time modern messaging app with Red & Blue aesthetic for iPhone, Android, Tablet, and Desktop.',
+          categories: ['social', 'communication'],
+          prefer_related_applications: false,
           theme_color: '#080D19',
           background_color: '#080D19',
           display: 'standalone',
@@ -49,6 +67,7 @@ export default defineConfig(({ command, mode }) => {
           ],
         },
         workbox: {
+          cacheId: `novbie-v${appVersion}`,
           maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
           cleanupOutdatedCaches: true,
           clientsClaim: true,
@@ -61,6 +80,7 @@ export default defineConfig(({ command, mode }) => {
             /\/novbie-standalone\.html$/,
             /^\/__/,
             /\/assets\/aistudio\//,
+            /\/\.well-known\//,
           ],
           runtimeCaching: [
             {

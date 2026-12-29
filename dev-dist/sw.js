@@ -67,8 +67,11 @@ if (!self.define) {
     });
   };
 }
-define(['./workbox-afac4cd2'], (function (workbox) { 'use strict';
+define(['./workbox-f6f5a919'], (function (workbox) { 'use strict';
 
+  workbox.setCacheNameDetails({
+    prefix: "novbie-v1.0.0"
+  });
   self.skipWaiting();
   workbox.clientsClaim();
   /**
@@ -81,13 +84,16 @@ define(['./workbox-afac4cd2'], (function (workbox) { 'use strict';
     "revision": "3ca0b8505b4bec776b69afdba2768812"
   }, {
     "url": "index.html",
-    "revision": "0.km5lu2ao3p8"
+    "revision": "0.iibpc7hni1"
   }], {});
   workbox.cleanupOutdatedCaches();
   workbox.registerRoute(new workbox.NavigationRoute(workbox.createHandlerBoundToURL("index.html"), {
     allowlist: [/^\/$/],
-    denylist: [/^\/api\//, /^\/novbie-standalone\.html$/, /^\/__/]
+    denylist: [/^\/api\//, /\/novbie-standalone\.html$/, /^\/__/, /\/assets\/aistudio\//, /\/\.well-known\//]
   }));
+  workbox.registerRoute(/^https:\/\/(firestore|firebasestorage|identitytoolkit|securetoken|firebaseinstallations|fcmregistrations|content-firebaseappcheck)\.googleapis\.com\/.*/i, new workbox.NetworkOnly(), 'GET');
+  workbox.registerRoute(/^https:\/\/.*\.(firebaseio|firebaseapp)\.com\/.*/i, new workbox.NetworkOnly(), 'GET');
+  workbox.registerRoute(/^https:\/\/apis\.google\.com\/.*/i, new workbox.NetworkOnly(), 'GET');
   workbox.registerRoute(/^https:\/\/fonts\.googleapis\.com\/.*/i, new workbox.CacheFirst({
     "cacheName": "google-fonts-cache",
     plugins: [new workbox.ExpirationPlugin({

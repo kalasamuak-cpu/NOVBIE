@@ -12,6 +12,7 @@ import {
   X,
 } from 'lucide-react';
 import { EMPTY_USER_STATE_COPY, normalizeUsername } from '../logic/chatEngine';
+import { isPresenceOnline } from '../logic/timestamp';
 import {
   acceptFriendRequest,
   blockUserAccount,
@@ -237,7 +238,7 @@ export const FriendsView: React.FC<FriendsViewProps> = ({
                 name={searchResult.displayName}
                 photoURL={searchResult.photoURL}
                 size="lg"
-                online={searchResult.showOnline ? searchResult.online : false}
+                online={isPresenceOnline(searchResult)}
               />
               <div className="min-w-0">
                 <div className="font-semibold text-slate-900 dark:text-[#F5F6FC] truncate">
@@ -362,7 +363,7 @@ export const FriendsView: React.FC<FriendsViewProps> = ({
                 const live = friendProfiles[f.friendUid];
                 const name = live?.displayName || f.displayName;
                 const photo = live?.photoURL || f.photoURL;
-                const online = live?.showOnline ? live.online : false;
+                const online = isPresenceOnline(live);
                 return (
                   <div key={f.friendUid} className="p-4 flex items-center justify-between gap-3">
                     <div className="flex items-center gap-3 min-w-0">

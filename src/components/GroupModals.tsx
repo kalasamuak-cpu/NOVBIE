@@ -238,6 +238,7 @@ export const GroupSettingsModal: React.FC<GroupSettingsModalProps> = ({
   const [description, setDescription] = useState(conversation.description || '');
   const [allowInvite, setAllowInvite] = useState(Boolean(conversation.allowMembersInvite));
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
 
   const nonMemberFriends = friends.filter(
     (f) => !conversation.participantIds.includes(f.friendUid)
@@ -247,6 +248,7 @@ export const GroupSettingsModal: React.FC<GroupSettingsModalProps> = ({
     e.preventDefault();
     if (!isAdmin || !name.trim()) return;
     setBusy(true);
+    setError('');
     try {
       await updateGroupDetails(conversation.id, {
         name: name.trim(),
@@ -254,6 +256,8 @@ export const GroupSettingsModal: React.FC<GroupSettingsModalProps> = ({
         allowMembersInvite: allowInvite,
       });
       onClose();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to save group settings.');
     } finally {
       setBusy(false);
     }
@@ -261,10 +265,13 @@ export const GroupSettingsModal: React.FC<GroupSettingsModalProps> = ({
 
   const handleAddMember = async (uid: string) => {
     setBusy(true);
+    setError('');
     try {
       await updateGroupDetails(conversation.id, {
         participantIds: [...conversation.participantIds, uid],
       });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to add member.');
     } finally {
       setBusy(false);
     }
@@ -273,11 +280,14 @@ export const GroupSettingsModal: React.FC<GroupSettingsModalProps> = ({
   const handleRemoveMember = async (uid: string) => {
     if (!isAdmin || uid === currentUser.uid) return;
     setBusy(true);
+    setError('');
     try {
       await updateGroupDetails(conversation.id, {
         participantIds: conversation.participantIds.filter((id) => id !== uid),
         adminIds: conversation.adminIds.filter((id) => id !== uid),
       });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to remove member.');
     } finally {
       setBusy(false);
     }
@@ -286,11 +296,14 @@ export const GroupSettingsModal: React.FC<GroupSettingsModalProps> = ({
   const handleToggleAdmin = async (uid: string) => {
     if (!isAdmin || uid === currentUser.uid) return;
     setBusy(true);
+    setError('');
     const nextAdmins = conversation.adminIds.includes(uid)
       ? conversation.adminIds.filter((id) => id !== uid)
       : [...conversation.adminIds, uid];
     try {
       await updateGroupDetails(conversation.id, { adminIds: nextAdmins });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to update admin role.');
     } finally {
       setBusy(false);
     }
@@ -298,9 +311,12 @@ export const GroupSettingsModal: React.FC<GroupSettingsModalProps> = ({
 
   const handleLeave = async () => {
     setBusy(true);
+    setError('');
     try {
       await leaveGroupConversation(conversation, currentUser.uid);
       onLeftGroup();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to leave group.');
     } finally {
       setBusy(false);
     }
@@ -327,6 +343,12 @@ export const GroupSettingsModal: React.FC<GroupSettingsModalProps> = ({
             <X className="w-5 h-5" />
           </button>
         </div>
+
+        {error && (
+          <div role="alert" className="rounded-xl bg-[#E83F59]/12 border border-[#E83F59]/30 px-3.5 py-2 text-xs text-[#E83F59]">
+            {error}
+          </div>
+        )}
 
         {isAdmin ? (
           <form onSubmit={handleSaveInfo} className="space-y-3">

@@ -774,10 +774,21 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
                   <div className="text-sm font-bold text-slate-900 dark:text-[#F5F6FC] truncate">
                     {activeMeta.title}
                   </div>
-                  <div className="text-xs text-[#3478FF] truncate">
-                    {typingUsers.length > 0
-                      ? `${typingUsers.map((t) => t.displayName || 'Someone').join(', ')} typing...`
-                      : activeMeta.subtitle}
+                  <div className="text-xs text-[#3478FF] truncate flex items-center gap-1.5">
+                    {typingUsers.length > 0 ? (
+                      <>
+                        <span>
+                          {typingUsers.map((t) => t.displayName || 'Someone').join(', ')} typing
+                        </span>
+                        <span className="inline-flex items-center gap-0.5" aria-hidden="true">
+                          <span className="w-1 h-1 rounded-full bg-[#3478FF] animate-bounce" />
+                          <span className="w-1 h-1 rounded-full bg-[#3478FF] animate-bounce [animation-delay:120ms]" />
+                          <span className="w-1 h-1 rounded-full bg-[#3478FF] animate-bounce [animation-delay:240ms]" />
+                        </span>
+                      </>
+                    ) : (
+                      activeMeta.subtitle
+                    )}
                   </div>
                 </div>
               </div>
@@ -873,7 +884,11 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
                 <button
                   type="button"
                   aria-label="Unpin message"
-                  onClick={() => void setPinnedMessage(activeConv.id, '')}
+                  onClick={() =>
+                    void setPinnedMessage(activeConv.id, '').catch(() =>
+                      setComposerError('Unable to unpin message right now.')
+                    )
+                  }
                   className="text-slate-500 hover:text-[#E83F59]"
                 >
                   <X className="w-3.5 h-3.5" />
@@ -903,10 +918,10 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
               )}
 
               {msgsLoading && visibleMessages.length === 0 ? (
-                <div className="h-full flex flex-col items-center justify-center text-center p-6">
-                  <p className="text-sm font-medium text-slate-500 dark:text-[#929BAE]">
-                    Loading messages...
-                  </p>
+                <div className="space-y-3 py-4 animate-pulse" aria-label="Loading messages">
+                  <div className="h-12 w-2/3 rounded-2xl bg-slate-200 dark:bg-white/10" />
+                  <div className="h-10 w-1/2 rounded-2xl bg-[#3478FF]/20 ml-auto" />
+                  <div className="h-14 w-3/4 rounded-2xl bg-slate-200 dark:bg-white/10" />
                 </div>
               ) : visibleMessages.length === 0 ? (
                 <div className="h-full flex flex-col items-center justify-center text-center p-6">
@@ -1097,7 +1112,9 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
                                 key={emoji}
                                 type="button"
                                 onClick={() =>
-                                  void toggleMessageReaction(activeConv.id, msg, emoji, currentUser.uid)
+                                  void toggleMessageReaction(activeConv.id, msg, emoji, currentUser.uid).catch(() =>
+                                    setComposerError('Unable to update reaction.')
+                                  )
                                 }
                                 className="rounded-full bg-white dark:bg-[#101A2D] border border-slate-200 dark:border-white/15 px-2 py-0.5 text-xs shadow-sm"
                               >
@@ -1115,7 +1132,9 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
                                 key={em}
                                 type="button"
                                 onClick={() => {
-                                  void toggleMessageReaction(activeConv.id, msg, em, currentUser.uid);
+                                  void toggleMessageReaction(activeConv.id, msg, em, currentUser.uid).catch(() =>
+                                    setComposerError('Unable to update reaction.')
+                                  );
                                   setSelectedMsgActions(null);
                                 }}
                                 className="w-7 h-7 rounded-lg hover:bg-slate-100 dark:hover:bg-white/10 text-sm"
@@ -1153,7 +1172,9 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
                               type="button"
                               aria-label="Star"
                               onClick={() => {
-                                void toggleMessageStar(activeConv.id, msg, currentUser.uid);
+                                void toggleMessageStar(activeConv.id, msg, currentUser.uid).catch(() =>
+                                  setComposerError('Unable to star message.')
+                                );
                                 setSelectedMsgActions(null);
                               }}
                               className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-white/10 text-slate-600 dark:text-[#F5F6FC]"
@@ -1164,7 +1185,9 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
                               type="button"
                               aria-label="Pin"
                               onClick={() => {
-                                void setPinnedMessage(activeConv.id, msg.id);
+                                void setPinnedMessage(activeConv.id, msg.id).catch(() =>
+                                  setComposerError('Unable to pin message.')
+                                );
                                 setSelectedMsgActions(null);
                               }}
                               className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-white/10 text-slate-600 dark:text-[#F5F6FC]"
@@ -1201,7 +1224,9 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
                                 type="button"
                                 aria-label="Delete"
                                 onClick={() => {
-                                  void softDeleteChatMessage(activeConv.id, msg.id);
+                                  void softDeleteChatMessage(activeConv.id, msg.id).catch(() =>
+                                    setComposerError('Unable to delete message.')
+                                  );
                                   setSelectedMsgActions(null);
                                 }}
                                 className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-white/10 text-[#E83F59]"

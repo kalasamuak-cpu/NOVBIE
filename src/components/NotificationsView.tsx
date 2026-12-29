@@ -159,14 +159,20 @@ export const NotificationsView: React.FC<NotificationsViewProps> = ({
         )}
 
         {loading && notifications.length === 0 ? (
-          <div className="rounded-3xl novbie-glass p-10 text-center">
-            <p className="text-sm font-medium text-slate-600 dark:text-[#929BAE]">
-              Loading notifications...
-            </p>
+          <div className="divide-y divide-slate-200 dark:divide-white/10 rounded-2xl novbie-glass overflow-hidden" aria-label="Loading notifications">
+            {[0, 1, 2].map((i) => (
+              <div key={i} className="p-4 flex items-start gap-3 animate-pulse">
+                <div className="w-9 h-9 rounded-xl bg-slate-200 dark:bg-white/10 shrink-0" />
+                <div className="flex-1 space-y-2 pt-1">
+                  <div className="h-3.5 w-2/5 rounded bg-slate-200 dark:bg-white/10" />
+                  <div className="h-3 w-4/5 rounded bg-slate-200/70 dark:bg-white/5" />
+                </div>
+              </div>
+            ))}
           </div>
         ) : notifications.length === 0 ? (
           <div className="rounded-3xl novbie-glass p-10 text-center">
-            <div className="mx-auto w-14 h-14 rounded-2xl novbie-gradient-bg flex items-center justify-center text-[#F5F6FC]">
+            <div className="mx-auto w-14 h-14 rounded-2xl novbie-gradient-bg flex items-center justify-center text-[#F5F6FC] shadow-lg">
               <Bell className="w-6 h-6" />
             </div>
             <h2 className="mt-4 text-lg font-bold text-slate-900 dark:text-[#F5F6FC]">
@@ -183,8 +189,8 @@ export const NotificationsView: React.FC<NotificationsViewProps> = ({
               return (
                 <ErrorBoundary key={n?.id || `notif_${idx}`} compact label="notification item">
                   <div
-                    className={`p-4 flex items-start justify-between gap-3 ${
-                      n.read ? 'opacity-75' : 'bg-[#3478FF]/5'
+                    className={`p-4 flex items-start justify-between gap-3 transition-colors hover:bg-slate-100/60 dark:hover:bg-white/[0.03] ${
+                      n.read ? 'opacity-80' : 'bg-[#3478FF]/[0.07] border-l-2 border-l-[#3478FF]'
                     }`}
                   >
                     <button
