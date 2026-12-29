@@ -126,29 +126,9 @@ export function safeStorageSet(key: string, value: string): void {
   }
 }
 
-export function extractTimestampMs(ts: unknown): number {
-  if (!ts) return 0;
-  if (typeof ts === 'number') return ts;
-  if (typeof ts === 'object' && ts !== null && 'toMillis' in ts) {
-    const fn = (ts as { toMillis?: () => number }).toMillis;
-    if (typeof fn === 'function') return fn();
-  }
-  return 0;
-}
-
-export function formatShortTime(ts: unknown): string {
-  const ms = extractTimestampMs(ts);
-  if (!ms) return '';
-  const d = new Date(ms);
-  return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-}
-
-export function formatRelativeDate(ts: unknown): string {
-  const ms = extractTimestampMs(ts);
-  if (!ms) return '';
-  const diff = Date.now() - ms;
-  if (diff < 60_000) return 'Just now';
-  if (diff < 3_600_000) return `${Math.floor(diff / 60_000)}m ago`;
-  if (diff < 86_400_000) return `${Math.floor(diff / 3_600_000)}h ago`;
-  return new Date(ms).toLocaleDateString([], { month: 'short', day: 'numeric' });
-}
+export {
+  formatRelativeDate,
+  formatShortTime,
+  safeTimestampToMillis as extractTimestampMs,
+  safeTimestampToMillis,
+} from './logic/timestamp';

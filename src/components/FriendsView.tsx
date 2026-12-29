@@ -102,10 +102,13 @@ export const FriendsView: React.FC<FriendsViewProps> = ({
 
   const handleAccept = async (req: FriendRequest) => {
     setActionBusy(req.id);
+    setSearchError('');
     setFeedback('');
     try {
       await acceptFriendRequest(req, currentUser);
       setFeedback(`You and @${req.fromUsername} are now friends.`);
+    } catch (err) {
+      setSearchError(err instanceof Error ? err.message : 'Failed to accept friend request.');
     } finally {
       setActionBusy(null);
     }
@@ -113,8 +116,12 @@ export const FriendsView: React.FC<FriendsViewProps> = ({
 
   const handleDecline = async (reqId: string) => {
     setActionBusy(reqId);
+    setSearchError('');
     try {
       await declineFriendRequest(reqId);
+      setFeedback('Friend request declined.');
+    } catch (err) {
+      setSearchError(err instanceof Error ? err.message : 'Failed to decline friend request.');
     } finally {
       setActionBusy(null);
     }
@@ -122,8 +129,12 @@ export const FriendsView: React.FC<FriendsViewProps> = ({
 
   const handleCancel = async (reqId: string) => {
     setActionBusy(reqId);
+    setSearchError('');
     try {
       await cancelFriendRequest(reqId);
+      setFeedback('Friend request cancelled.');
+    } catch (err) {
+      setSearchError(err instanceof Error ? err.message : 'Failed to cancel friend request.');
     } finally {
       setActionBusy(null);
     }
@@ -131,9 +142,12 @@ export const FriendsView: React.FC<FriendsViewProps> = ({
 
   const handleRemoveFriend = async (friend: FriendLink) => {
     setActionBusy(friend.friendUid);
+    setSearchError('');
     try {
       await removeFriend(currentUser.uid, friend.friendUid);
       setFeedback(`Removed @${friend.username} from friends.`);
+    } catch (err) {
+      setSearchError(err instanceof Error ? err.message : 'Failed to remove friend.');
     } finally {
       setActionBusy(null);
     }
@@ -141,10 +155,13 @@ export const FriendsView: React.FC<FriendsViewProps> = ({
 
   const handleBlock = async (target: { uid: string; username?: string; displayName?: string }) => {
     setActionBusy(target.uid);
+    setSearchError('');
     try {
       await blockUserAccount(currentUser.uid, target);
       setFeedback(`Blocked @${target.username || 'user'}.`);
       if (searchResult?.uid === target.uid) setSearchResult(null);
+    } catch (err) {
+      setSearchError(err instanceof Error ? err.message : 'Failed to block user.');
     } finally {
       setActionBusy(null);
     }
@@ -152,9 +169,12 @@ export const FriendsView: React.FC<FriendsViewProps> = ({
 
   const handleUnblock = async (blockedUid: string) => {
     setActionBusy(blockedUid);
+    setSearchError('');
     try {
       await unblockUserAccount(currentUser.uid, blockedUid);
       setFeedback('User unblocked.');
+    } catch (err) {
+      setSearchError(err instanceof Error ? err.message : 'Failed to unblock user.');
     } finally {
       setActionBusy(null);
     }

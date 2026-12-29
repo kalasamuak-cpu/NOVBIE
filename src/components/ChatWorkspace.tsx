@@ -7,9 +7,11 @@ import {
   query,
 } from 'firebase/firestore';
 import {
+  AlertCircle,
   ArrowLeft,
   Check,
   CheckCheck,
+  Clock,
   Copy,
   Edit3,
   FileText,
@@ -21,6 +23,7 @@ import {
   Pin,
   Plus,
   Reply,
+  RotateCcw,
   Search,
   Send,
   Smile,
@@ -32,10 +35,20 @@ import {
   Video,
   X,
 } from 'lucide-react';
-import { db, formatShortTime, handleFirestoreError, OperationType } from '../firebase';
+import { db, handleFirestoreError, OperationType } from '../firebase';
+import {
+  formatDateSeparator,
+  formatShortTime,
+  getDayKey,
+  isPresenceOnline,
+  isTypingFresh,
+  normalizeChatMessage,
+  sortMessagesChronologically,
+} from '../logic/timestamp';
 import { EMPTY_USER_STATE_COPY, filterConversations, searchMessagesInList } from '../logic/chatEngine';
 import {
   editChatMessage,
+  makeDocId,
   markMessageRead,
   resetConversationUnread,
   sendChatMessage,
@@ -81,7 +94,12 @@ interface ChatWorkspaceProps {
   profiles: Record<string, UserProfile>;
   onGoToFriends: () => void;
   onStartCall: (peerUid: string, kind: 'voice' | 'video') => void;
+  onConversationViewed?: (convId: string) => void;
 }
+
+const INITIAL_MSG_LIMIT = 80;
+const MSG_PAGE_STEP = 60;
+const TYPING_THROTTLE_MS = 3000;
 
 export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
   currentUser,
@@ -92,11 +110,16 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
   profiles,
   onGoToFriends,
   onStartCall,
+  onConversationViewed,
 }) => {
   const [filter, setFilter] = useState<'all' | 'unread' | 'groups'>('all');
   const [listSearch, setListSearch] = useState('');
-  const [messages, setMessages] = useState<ChatMessage[]>([]);
-  const [typingUsers, setTypingUsers] = useState<TypingStatus[]>([]);
+  const [serverMessages, setServerMessages] = useState<ChatMessage[]>([]);
+  const [optimisticMessages, setOptimisticMessages] = useState<ChatMessage[]>([]);
+  const [msgLimit, setMsgLimit] = useState(INITIAL_MSG_LIMIT);
+  const [msgsLoading, setMsgsLoading] = useState(false);
+  const [rawTypingUsers, setRawTypingUsers] = useState<TypingStatus[]>([]);
+  const [nowTick, setNowTick] = useState(() => Date.now());
 
   const [composerText, setComposerText] = useState('');
   const [replyTo, setReplyTo] = useState<MessageReplyPreview | null>(null);
@@ -120,12 +143,36 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
   const recChunksRef = useRef<Blob[]>([]);
   const recTimerRef = useRef<number | null>(null);
 
+  const feedScrollRef = useRef<HTMLDivElement | null>(null);
   const feedEndRef = useRef<HTMLDivElement | null>(null);
+  const nearBottomRef = useRef(true);
+  const prevConvIdRef = useRef<string | null>(null);
   const typingTimerRef = useRef<number | null>(null);
+  const lastTypingWriteRef = useRef<number>(0);
+  const lastTypingConvRef = useRef<string | null>(null);
+  const markingReadRef = useRef<Set<string>>(new Set());
 
   const activeConv = useMemo(
     () => conversations.find((c) => c.id === activeConvId) || null,
     [conversations, activeConvId]
+  );
+
+  // Merge confirmed/pending server messages with local optimistic/failed messages (deduped by id)
+  const messages = useMemo(() => {
+    const serverIds = new Set(serverMessages.map((m) => m.id));
+    const remainingLocal = optimisticMessages.filter((m) => !serverIds.has(m.id));
+    return sortMessagesChronologically([...serverMessages, ...remainingLocal]);
+  }, [serverMessages, optimisticMessages]);
+
+  // Periodically expire stale typing indicators & presence dots without extra Firestore reads
+  useEffect(() => {
+    const timer = window.setInterval(() => setNowTick(Date.now()), 4000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  const typingUsers = useMemo(
+    () => rawTypingUsers.filter((t) => isTypingFresh(t, nowTick)),
+    [rawTypingUsers, nowTick]
   );
 
   const peerNames = useMemo(() => {
@@ -144,62 +191,119 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
     [conversations, filter, listSearch, currentUser.uid, peerNames]
   );
 
-  // Subscribe to messages for active conversation
+  // Reset pagination & clear previous chat's typing indicator when switching conversations
+  useEffect(() => {
+    const prevConv = lastTypingConvRef.current;
+    if (prevConv && prevConv !== activeConvId) {
+      if (typingTimerRef.current) {
+        window.clearTimeout(typingTimerRef.current);
+        typingTimerRef.current = null;
+      }
+      void setTypingStatus(prevConv, currentUser, false).catch(() => {});
+      lastTypingWriteRef.current = 0;
+    }
+    lastTypingConvRef.current = activeConvId;
+    setMsgLimit(INITIAL_MSG_LIMIT);
+    setOptimisticMessages([]);
+    setSelectedMsgActions(null);
+    setReplyTo(null);
+    setEditingMsg(null);
+    nearBottomRef.current = true;
+    markingReadRef.current.clear();
+
+    return () => {
+      if (typingTimerRef.current) {
+        window.clearTimeout(typingTimerRef.current);
+        typingTimerRef.current = null;
+      }
+    };
+  }, [activeConvId, currentUser.uid]);
+
+  // Subscribe to messages for active conversation (with pagination & pending-write metadata)
   useEffect(() => {
     if (!activeConvId) {
-      setMessages([]);
+      setServerMessages([]);
+      setMsgsLoading(false);
       return;
     }
+    setMsgsLoading(true);
+    setComposerError('');
     const path = `conversations/${activeConvId}/messages`;
-    const q = query(collection(db, 'conversations', activeConvId, 'messages'), orderBy('createdAt', 'asc'), limit(80));
+    const q = query(
+      collection(db, 'conversations', activeConvId, 'messages'),
+      orderBy('createdAt', 'desc'),
+      limit(msgLimit)
+    );
     const unsub = onSnapshot(
       q,
+      { includeMetadataChanges: true },
       (snap) => {
-        const list = snap.docs.map((d) => d.data() as ChatMessage);
-        setMessages(list);
+        setMsgsLoading(false);
+        const list = snap.docs
+          .map((d) => normalizeChatMessage(d.id, d.data(), d.metadata.hasPendingWrites))
+          .filter((m): m is ChatMessage => m !== null);
+        setServerMessages(sortMessagesChronologically(list));
       },
-      (err) => handleFirestoreError(err, OperationType.LIST, path)
+      (err) => {
+        setMsgsLoading(false);
+        setComposerError(
+          err instanceof Error ? err.message : 'Unable to sync messages right now.'
+        );
+        handleFirestoreError(err, OperationType.LIST, path);
+      }
     );
     return unsub;
-  }, [activeConvId]);
+  }, [activeConvId, msgLimit]);
 
   // Subscribe to typing indicator for active conversation
   useEffect(() => {
     if (!activeConvId) {
-      setTypingUsers([]);
+      setRawTypingUsers([]);
       return;
     }
-    const path = `conversations/${activeConvId}/typing`;
     const unsub = onSnapshot(
       collection(db, 'conversations', activeConvId, 'typing'),
       (snap) => {
         const list = snap.docs
           .map((d) => d.data() as TypingStatus)
-          .filter((t) => t.uid !== currentUser.uid && t.isTyping);
-        setTypingUsers(list);
+          .filter((t) => t && t.uid !== currentUser.uid && t.isTyping);
+        setRawTypingUsers(list);
       },
-      (err) => handleFirestoreError(err, OperationType.LIST, path)
+      () => {
+        // Non-fatal: typing indicator failure should never crash chat
+      }
     );
     return unsub;
   }, [activeConvId, currentUser.uid]);
 
-  // Reset unread count & mark read receipts
+  // Reset unread count, clear matching message notifications, & mark read receipts race-safely
   useEffect(() => {
     if (!activeConv) return;
     if (activeConv.unreadCounts?.[currentUser.uid]) {
-      void resetConversationUnread(activeConv, currentUser.uid);
+      void resetConversationUnread(activeConv, currentUser.uid).catch(() => {});
     }
+    onConversationViewed?.(activeConv.id);
+
     if (currentUser.readReceipts) {
-      messages.forEach((m) => {
-        if (m.senderId !== currentUser.uid && !(m.readBy || []).includes(currentUser.uid)) {
-          void markMessageRead(activeConv.id, m, currentUser.uid);
-        }
+      serverMessages.forEach((m) => {
+        if (m._pending || m.senderId === currentUser.uid) return;
+        if ((m.readBy || []).includes(currentUser.uid)) return;
+        if (markingReadRef.current.has(m.id)) return;
+        markingReadRef.current.add(m.id);
+        void markMessageRead(activeConv.id, m, currentUser.uid).catch(() => {
+          markingReadRef.current.delete(m.id);
+        });
       });
     }
-  }, [activeConv, messages, currentUser.uid, currentUser.readReceipts]);
+  }, [activeConv, serverMessages, currentUser.uid, currentUser.readReceipts, onConversationViewed]);
 
+  // Smart auto-scroll: only scroll if near bottom or switched to a different conversation
   useEffect(() => {
-    feedEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    const switched = prevConvIdRef.current !== activeConvId;
+    prevConvIdRef.current = activeConvId;
+    if (switched || nearBottomRef.current) {
+      feedEndRef.current?.scrollIntoView({ behavior: switched ? 'auto' : 'smooth' });
+    }
   }, [messages.length, activeConvId]);
 
   const getConversationMeta = (conv: Conversation) => {
@@ -217,84 +321,155 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
     const friendRecord = friends.find((f) => f.friendUid === peerUid);
     const title = peerProfile?.displayName || friendRecord?.displayName || 'NOVBIE User';
     const photo = peerProfile?.photoURL || friendRecord?.photoURL || '';
-    const online = Boolean(peerProfile?.showOnline && peerProfile?.online);
+    const online = isPresenceOnline(peerProfile, nowTick);
+    const lastSeenText =
+      peerProfile?.showLastSeen && peerProfile?.lastSeen
+        ? formatShortTime(peerProfile.lastSeen)
+        : '';
     const subtitle = online
       ? 'Online'
-      : peerProfile?.showLastSeen && peerProfile?.lastSeen
-      ? `Last seen ${formatShortTime(peerProfile.lastSeen)}`
+      : lastSeenText
+      ? `Last seen ${lastSeenText}`
       : `@${peerProfile?.username || friendRecord?.username || 'user'}`;
     return { title, photo, subtitle, online, peerUid };
   };
 
+  // Throttled typing indicator write (max once per 3 seconds while typing)
   const handleTypingChange = (val: string) => {
     setComposerText(val);
     if (!activeConv) return;
     if (typingTimerRef.current) window.clearTimeout(typingTimerRef.current);
-    void setTypingStatus(activeConv.id, currentUser, val.trim().length > 0);
-    typingTimerRef.current = window.setTimeout(() => {
-      void setTypingStatus(activeConv.id, currentUser, false);
-    }, 2000);
+
+    const hasText = val.trim().length > 0;
+    const now = Date.now();
+    if (hasText) {
+      if (now - lastTypingWriteRef.current >= TYPING_THROTTLE_MS) {
+        lastTypingWriteRef.current = now;
+        void setTypingStatus(activeConv.id, currentUser, true).catch(() => {});
+      }
+      typingTimerRef.current = window.setTimeout(() => {
+        lastTypingWriteRef.current = 0;
+        void setTypingStatus(activeConv.id, currentUser, false).catch(() => {});
+      }, 3500);
+    } else {
+      lastTypingWriteRef.current = 0;
+      void setTypingStatus(activeConv.id, currentUser, false).catch(() => {});
+    }
   };
 
-  const handleSendText = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const dispatchOptimisticMessage = async (opts: {
+    conv: Conversation;
+    type: ChatMessage['type'];
+    text: string;
+    stickerId?: string;
+    gifId?: string;
+    reply?: MessageReplyPreview;
+    existingClientMsgId?: string;
+  }) => {
+    const clientMsgId = opts.existingClientMsgId || makeDocId('msg');
+    const localMsg: ChatMessage = {
+      id: clientMsgId,
+      senderId: currentUser.uid,
+      senderName: currentUser.displayName,
+      type: opts.type,
+      text: opts.text,
+      stickerId: opts.stickerId,
+      gifId: opts.gifId,
+      replyTo: opts.reply,
+      readBy: [currentUser.uid],
+      starredBy: [],
+      reactions: {},
+      createdAt: Date.now(),
+      _pending: true,
+      _failed: false,
+      _error: undefined,
+    };
+
+    setOptimisticMessages((prev) => {
+      const filtered = prev.filter((m) => m.id !== clientMsgId);
+      return [...filtered, localMsg];
+    });
+    nearBottomRef.current = true;
+    setComposerError('');
+
+    try {
+      await sendChatMessage({
+        conversation: opts.conv,
+        sender: currentUser,
+        type: opts.type,
+        text: opts.text,
+        clientMsgId,
+        stickerId: opts.stickerId,
+        gifId: opts.gifId,
+        replyTo: opts.reply,
+      });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Unable to send message.';
+      setOptimisticMessages((prev) =>
+        prev.map((m) =>
+          m.id === clientMsgId ? { ...m, _pending: false, _failed: true, _error: msg } : m
+        )
+      );
+      setComposerError('Message failed to send. Tap Retry on the message.');
+    }
+  };
+
+  const handleSendText = async (e?: React.FormEvent) => {
+    e?.preventDefault();
     if (!activeConv) return;
     const text = composerText.trim();
     if (!text) return;
 
-    setComposerError('');
-    try {
-      if (editingMsg) {
-        await editChatMessage(activeConv.id, editingMsg.id, text);
-        setEditingMsg(null);
-      } else {
-        await sendChatMessage({
-          conversation: activeConv,
-          sender: currentUser,
-          type: 'text',
-          text,
-          replyTo: replyTo || undefined,
-        });
-        setReplyTo(null);
-      }
-      setComposerText('');
-      setPickerTab('none');
-      void setTypingStatus(activeConv.id, currentUser, false);
-    } catch (err) {
-      setComposerError(err instanceof Error ? err.message : 'Unable to send message.');
+    setComposerText('');
+    setPickerTab('none');
+    lastTypingWriteRef.current = 0;
+    if (typingTimerRef.current) {
+      window.clearTimeout(typingTimerRef.current);
+      typingTimerRef.current = null;
     }
+    void setTypingStatus(activeConv.id, currentUser, false).catch(() => {});
+
+    if (editingMsg) {
+      const targetId = editingMsg.id;
+      setEditingMsg(null);
+      try {
+        await editChatMessage(activeConv.id, targetId, text);
+      } catch (err) {
+        setComposerError(err instanceof Error ? err.message : 'Unable to edit message.');
+      }
+      return;
+    }
+
+    const replySnapshot = replyTo || undefined;
+    setReplyTo(null);
+    await dispatchOptimisticMessage({
+      conv: activeConv,
+      type: 'text',
+      text,
+      reply: replySnapshot,
+    });
   };
 
   const handleSendSticker = async (sticker: (typeof BUILTIN_STICKERS)[number]) => {
     if (!activeConv) return;
     setPickerTab('none');
-    try {
-      await sendChatMessage({
-        conversation: activeConv,
-        sender: currentUser,
-        type: 'sticker',
-        text: sticker.text,
-        stickerId: sticker.id,
-      });
-    } catch (err) {
-      setComposerError(err instanceof Error ? err.message : 'Failed to send sticker.');
-    }
+    await dispatchOptimisticMessage({
+      conv: activeConv,
+      type: 'sticker',
+      text: sticker.text,
+      stickerId: sticker.id,
+    });
   };
 
   const handleSendGif = async (gif: (typeof BUILTIN_GIFS)[number]) => {
     if (!activeConv) return;
     setPickerTab('none');
-    try {
-      await sendChatMessage({
-        conversation: activeConv,
-        sender: currentUser,
-        type: 'gif',
-        text: gif.text,
-        gifId: gif.id,
-      });
-    } catch (err) {
-      setComposerError(err instanceof Error ? err.message : 'Failed to send GIF.');
-    }
+    await dispatchOptimisticMessage({
+      conv: activeConv,
+      type: 'gif',
+      text: gif.text,
+      gifId: gif.id,
+    });
   };
 
   const handleFileUpload = async (
@@ -707,8 +882,33 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
             )}
 
             {/* Message Feed */}
-            <div className="flex-1 overflow-y-auto p-4 space-y-3">
-              {visibleMessages.length === 0 ? (
+            <div
+              ref={feedScrollRef}
+              onScroll={(e) => {
+                const el = e.currentTarget;
+                nearBottomRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 120;
+              }}
+              className="flex-1 overflow-y-auto p-4 space-y-3"
+            >
+              {serverMessages.length >= msgLimit && !starredOnly && !msgSearchOpen && (
+                <div className="text-center pb-2">
+                  <button
+                    type="button"
+                    onClick={() => setMsgLimit((l) => l + MSG_PAGE_STEP)}
+                    className="rounded-xl border border-slate-200 dark:border-white/15 bg-white/80 dark:bg-[#101A2D] px-4 py-1.5 text-xs font-semibold text-[#3478FF] hover:bg-slate-50 dark:hover:bg-white/5"
+                  >
+                    Load older messages
+                  </button>
+                </div>
+              )}
+
+              {msgsLoading && visibleMessages.length === 0 ? (
+                <div className="h-full flex flex-col items-center justify-center text-center p-6">
+                  <p className="text-sm font-medium text-slate-500 dark:text-[#929BAE]">
+                    Loading messages...
+                  </p>
+                </div>
+              ) : visibleMessages.length === 0 ? (
                 <div className="h-full flex flex-col items-center justify-center text-center p-6">
                   <p className="text-sm font-medium text-slate-600 dark:text-[#929BAE]">
                     {starredOnly
@@ -717,14 +917,28 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
                   </p>
                 </div>
               ) : (
-                visibleMessages.map((msg) => {
+                visibleMessages.map((msg, idx) => {
+                  const prevDay = idx > 0 ? getDayKey(visibleMessages[idx - 1].createdAt) : '';
+                  const currDay = getDayKey(msg.createdAt);
+                  const dateLabel =
+                    currDay && currDay !== prevDay ? formatDateSeparator(msg.createdAt) : '';
+
                   if (msg.type === 'system') {
                     return (
-                      <div key={msg.id} className="text-center py-1">
-                        <span className="text-[11px] font-medium text-slate-500 dark:text-[#929BAE]">
-                          {msg.text}
-                        </span>
-                      </div>
+                      <React.Fragment key={msg.id}>
+                        {dateLabel && (
+                          <div className="text-center py-1">
+                            <span className="inline-block rounded-full bg-slate-200/80 dark:bg-white/10 px-3 py-0.5 text-[10px] font-semibold text-slate-600 dark:text-[#929BAE]">
+                              {dateLabel}
+                            </span>
+                          </div>
+                        )}
+                        <div className="text-center py-1">
+                          <span className="text-[11px] font-medium text-slate-500 dark:text-[#929BAE]">
+                            {msg.text}
+                          </span>
+                        </div>
+                      </React.Fragment>
                     );
                   }
 
@@ -735,10 +949,17 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
                   const gifObj = BUILTIN_GIFS.find((g) => g.id === msg.gifId);
 
                   return (
-                    <div
-                      key={msg.id}
-                      className={`flex flex-col ${isMe ? 'items-end' : 'items-start'}`}
-                    >
+                    <React.Fragment key={msg.id}>
+                      {dateLabel && (
+                        <div className="text-center py-1">
+                          <span className="inline-block rounded-full bg-slate-200/80 dark:bg-white/10 px-3 py-0.5 text-[10px] font-semibold text-slate-600 dark:text-[#929BAE]">
+                            {dateLabel}
+                          </span>
+                        </div>
+                      )}
+                      <div
+                        className={`flex flex-col ${isMe ? 'items-end' : 'items-start'}`}
+                      >
                       <div className="group relative max-w-[82%] sm:max-w-[70%]">
                         {!isMe && activeConv.type === 'group' && (
                           <div className="mb-1 ml-1 text-[11px] font-semibold text-[#3478FF]">
@@ -826,19 +1047,47 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
                             </p>
                           )}
 
-                          <div className="mt-1 flex items-center justify-end gap-1.5 text-[10px] opacity-80">
+                          <div className="mt-1 flex items-center justify-end gap-1.5 text-[10px] opacity-85">
                             {isStarred && <Star className="w-3 h-3 fill-current" />}
                             {msg.edited && !msg.deleted && <span>edited</span>}
                             <span className="tabular-nums">{formatShortTime(msg.createdAt)}</span>
                             {isMe && (
-                              isRead ? (
-                                <CheckCheck className="w-3.5 h-3.5" />
+                              msg._failed ? (
+                                <AlertCircle className="w-3.5 h-3.5 text-[#FFDFDF]" aria-label="Failed to send" />
+                              ) : msg._pending ? (
+                                <Clock className="w-3 h-3 opacity-80" aria-label="Sending" />
+                              ) : isRead ? (
+                                <CheckCheck className="w-3.5 h-3.5 text-[#A7E6FF]" aria-label="Read" />
                               ) : (
-                                <Check className="w-3.5 h-3.5" />
+                                <Check className="w-3.5 h-3.5" aria-label="Sent" />
                               )
                             )}
                           </div>
                         </div>
+
+                        {isMe && msg._failed && activeConv && (
+                          <div className="mt-1 flex items-center justify-end gap-2 text-[11px] text-[#E83F59]">
+                            <span>Failed to send</span>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                void dispatchOptimisticMessage({
+                                  conv: activeConv,
+                                  type: msg.type,
+                                  text: msg.text,
+                                  stickerId: msg.stickerId,
+                                  gifId: msg.gifId,
+                                  reply: msg.replyTo,
+                                  existingClientMsgId: msg.id,
+                                })
+                              }
+                              className="inline-flex items-center gap-1 font-semibold underline"
+                            >
+                              <RotateCcw className="w-3 h-3" />
+                              <span>Retry</span>
+                            </button>
+                          </div>
+                        )}
 
                         {/* Reactions row */}
                         {msg.reactions && Object.keys(msg.reactions).length > 0 && (
@@ -964,6 +1213,7 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
                         )}
                       </div>
                     </div>
+                    </React.Fragment>
                   );
                 })
               )}
@@ -1131,14 +1381,20 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
                   <Paperclip className="w-5 h-5" />
                 </button>
 
-                <input
-                  type="text"
+                <textarea
+                  rows={1}
                   value={composerText}
                   onChange={(e) => handleTypingChange(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && !e.shiftKey) {
+                      e.preventDefault();
+                      void handleSendText();
+                    }
+                  }}
                   placeholder={uploading ? 'Uploading...' : 'Message on NOVBIE...'}
                   disabled={uploading || recording}
                   aria-label="Message input"
-                  className="flex-1 min-w-0 rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-[#080D19] px-3.5 py-2.5 text-sm text-slate-900 dark:text-[#F5F6FC] focus:outline-none focus:ring-2 focus:ring-[#3478FF] min-h-[44px]"
+                  className="flex-1 min-w-0 max-h-28 resize-none rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-[#080D19] px-3.5 py-2.5 text-sm leading-snug text-slate-900 dark:text-[#F5F6FC] focus:outline-none focus:ring-2 focus:ring-[#3478FF] min-h-[44px]"
                 />
 
                 {composerText.trim().length > 0 ? (

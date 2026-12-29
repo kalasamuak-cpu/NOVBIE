@@ -62,6 +62,17 @@ service cloud.firestore {
         );
     }
 
+    function isParticipantInDirectConvId(convId, uid) {
+      return isValidId(convId)
+        && isValidId(uid)
+        && convId.matches('^dm_.+$')
+        && convId != 'dm_' + uid + '_' + uid
+        && (
+          convId.matches('^dm_' + uid + '_[a-zA-Z0-9_\\-]+$') ||
+          convId.matches('^dm_[a-zA-Z0-9_\\-]+_' + uid + '$')
+        );
+    }
+
     // 3. Entity Validation Blueprints (Anti-Update-Gap)
     function isValidUserProfile(data) {
       return data.keys().hasAll(['uid', 'novbieId', 'username', 'displayName', 'online', 'createdAt', 'updatedAt'])
@@ -416,7 +427,12 @@ service cloud.firestore {
 
     // Conversations & Groups
     match /conversations/{convId} {
-      allow get: if isSignedIn() && isValidId(convId) && request.auth.uid in existing().participantIds;
+      allow get: if isSignedIn()
+        && isValidId(convId)
+        && (
+          (resource == null && isParticipantInDirectConvId(convId, request.auth.uid)) ||
+          (resource != null && request.auth.uid in existing().participantIds)
+        );
       allow list: if isSignedIn() && request.auth.uid in existing().participantIds;
 
       allow create: if isSignedIn()
@@ -546,9 +562,23 @@ service cloud.firestore {
         && isValidNotification(incoming())
         && incoming().id == notifId
         && incoming().fromUid == request.auth.uid
+        && incoming().userId != request.auth.uid
         && incoming().createdAt == request.time
         && exists(/databases/$(database)/documents/users/$(incoming().userId))
-        && !exists(/databases/$(database)/documents/users/$(incoming().userId)/blocked/$(request.auth.uid));
+        && !exists(/databases/$(database)/documents/users/$(incoming().userId)/blocked/$(request.auth.uid))
+        && !exists(/databases/$(database)/documents/users/$(request.auth.uid)/blocked/$(incoming().userId))
+        && (
+          ((incoming().type == 'friend_request' || incoming().type == 'friend_accepted')
+            && incoming().refId == deterministicPairId(request.auth.uid, incoming().userId)) ||
+          ((incoming().type == 'message' || incoming().type == 'group_invite')
+            && isValidId(incoming().refId)
+            && request.auth.uid in getAfter(/databases/$(database)/documents/conversations/$(incoming().refId)).data.participantIds
+            && incoming().userId in getAfter(/databases/$(database)/documents/conversations/$(incoming().refId)).data.participantIds) ||
+          (incoming().type == 'call'
+            && isValidId(incoming().refId)
+            && request.auth.uid in getAfter(/databases/$(database)/documents/calls/$(incoming().refId)).data.participantIds
+            && incoming().userId in getAfter(/databases/$(database)/documents/calls/$(incoming().refId)).data.participantIds)
+        );
       allow update: if isSignedIn()
         && isValidId(notifId)
         && isValidNotification(incoming())

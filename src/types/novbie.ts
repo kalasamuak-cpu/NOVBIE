@@ -115,6 +115,9 @@ export interface ChatMessage {
   reactions?: Record<string, string[]>;
   createdAt?: unknown;
   updatedAt?: unknown;
+  _pending?: boolean;
+  _failed?: boolean;
+  _error?: string;
 }
 
 export interface TypingStatus {
@@ -135,6 +138,7 @@ export interface NotificationItem {
   refId?: string;
   read: boolean;
   createdAt?: unknown;
+  updatedAt?: unknown;
 }
 
 export interface CallSession {

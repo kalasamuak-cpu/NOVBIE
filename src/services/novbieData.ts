@@ -25,6 +25,7 @@ import {
   validateUsername,
 } from '../logic/chatEngine';
 import type {
+  CallSession,
   ChatMessage,
   Conversation,
   FriendRequest,
@@ -34,7 +35,7 @@ import type {
   UserProfile,
 } from '../types/novbie';
 
-function makeDocId(prefix: string): string {
+export function makeDocId(prefix: string): string {
   const rand = Math.random().toString(36).slice(2, 10);
   return `${prefix}_${Date.now()}_${rand}`;
 }
@@ -442,29 +443,56 @@ export async function ensureDirectConversation(
   myUid: string,
   friendUid: string
 ): Promise<string> {
+  if (!myUid || !friendUid) {
+    throw new Error('Both user IDs are required to open a conversation.');
+  }
+  if (myUid === friendUid) {
+    throw new Error('You cannot start a direct conversation with yourself.');
+  }
   const pair = deterministicPairId(myUid, friendUid);
   const convId = `dm_${pair}`;
+  const convPath = `conversations/${convId}`;
   const convRef = doc(db, 'conversations', convId);
 
+  // 1. Check whether the direct conversation already exists
+  let snap;
   try {
-    const snap = await getDoc(convRef);
-    if (!snap.exists()) {
-      const sorted = [myUid, friendUid].sort();
-      await setDoc(convRef, {
-        id: convId,
-        type: 'direct',
-        participantIds: sorted,
-        adminIds: sorted,
-        unreadCounts: { [myUid]: 0, [friendUid]: 0 },
-        lastMessageText: '',
-        createdBy: myUid,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-    }
+    snap = await getDoc(convRef);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.GET, convPath);
+  }
+  if (snap.exists()) {
+    return convId;
+  }
+
+  // 2. Verify target profile exists before creating conversation
+  let targetSnap;
+  try {
+    targetSnap = await getDoc(doc(db, 'users', friendUid));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.GET, `users/${friendUid}`);
+  }
+  if (!targetSnap.exists()) {
+    throw new Error('This user account is no longer available.');
+  }
+
+  // 3. Create deterministic direct conversation
+  const sorted = [myUid, friendUid].sort();
+  try {
+    await setDoc(convRef, {
+      id: convId,
+      type: 'direct',
+      participantIds: sorted,
+      adminIds: sorted,
+      unreadCounts: { [myUid]: 0, [friendUid]: 0 },
+      lastMessageText: '',
+      createdBy: myUid,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
     return convId;
   } catch (err) {
-    handleFirestoreError(err, OperationType.WRITE, `conversations/${convId}`);
+    handleFirestoreError(err, OperationType.CREATE, convPath);
   }
 }
 
@@ -547,6 +575,7 @@ export async function sendChatMessage(params: {
   sender: UserProfile;
   type: MessageKind;
   text: string;
+  clientMsgId?: string;
   mediaUrl?: string;
   fileName?: string;
   fileSize?: string;
@@ -555,14 +584,17 @@ export async function sendChatMessage(params: {
   gifId?: string;
   replyTo?: MessageReplyPreview;
   forwarded?: boolean;
-}): Promise<void> {
-  const msgId = makeDocId('msg');
+}): Promise<string> {
+  const msgId = params.clientMsgId || makeDocId('msg');
   const cleanText = params.text.trim().slice(0, MAX_MESSAGE_TEXT_LENGTH);
 
   const msgPayload: Record<string, unknown> = {
     id: msgId,
     senderId: params.sender.uid,
-    senderName: params.sender.displayName.slice(0, MAX_DISPLAY_NAME_LENGTH),
+    senderName: (params.sender.displayName.trim() || params.sender.username).slice(
+      0,
+      MAX_DISPLAY_NAME_LENGTH
+    ),
     type: params.type,
     text: cleanText,
     readBy: [params.sender.uid],
@@ -591,6 +623,9 @@ export async function sendChatMessage(params: {
   });
 
   const nextUnread: Record<string, number> = { ...(params.conversation.unreadCounts || {}) };
+  const otherRecipients = params.conversation.participantIds.filter(
+    (uid) => uid && uid !== params.sender.uid
+  );
   params.conversation.participantIds.forEach((uid) => {
     if (uid === params.sender.uid) {
       nextUnread[uid] = 0;
@@ -598,6 +633,17 @@ export async function sendChatMessage(params: {
       nextUnread[uid] = (nextUnread[uid] || 0) + 1;
     }
   });
+
+  const senderLabel = (params.sender.displayName.trim() || params.sender.username).slice(0, 60);
+  const notifTitle =
+    params.conversation.type === 'group'
+      ? (params.conversation.name || 'Group Chat').slice(0, 100)
+      : senderLabel;
+  const notifBody = (
+    params.conversation.type === 'group'
+      ? `${senderLabel}: ${preview || 'Sent a message'}`
+      : preview || `${senderLabel} sent you a message.`
+  ).slice(0, 300);
 
   try {
     const batch = writeBatch(db);
@@ -609,6 +655,23 @@ export async function sendChatMessage(params: {
       unreadCounts: nextUnread,
       updatedAt: serverTimestamp(),
     });
+    // Include deterministic notification in the same atomic batch for direct chats
+    if (params.conversation.type === 'direct' && otherRecipients.length === 1) {
+      const recipientUid = otherRecipients[0];
+      const notifId = `notif_msg_${msgId}_${recipientUid}`.slice(0, 128);
+      batch.set(doc(db, 'notifications', notifId), {
+        id: notifId,
+        userId: recipientUid,
+        fromUid: params.sender.uid,
+        fromName: senderLabel,
+        type: 'message',
+        title: notifTitle,
+        body: notifBody,
+        refId: params.conversation.id,
+        read: false,
+        createdAt: serverTimestamp(),
+      });
+    }
     await batch.commit();
   } catch (err) {
     handleFirestoreError(
@@ -617,6 +680,31 @@ export async function sendChatMessage(params: {
       `conversations/${params.conversation.id}/messages/${msgId}`
     );
   }
+
+  // Best-effort per-member notifications for group chats (capped to protect Spark write quota;
+  // a single blocked member cannot prevent the group message itself from delivering)
+  if (params.conversation.type === 'group' && otherRecipients.length > 0) {
+    const capped = otherRecipients.slice(0, 15);
+    await Promise.allSettled(
+      capped.map((recipientUid) => {
+        const notifId = `notif_msg_${msgId}_${recipientUid}`.slice(0, 128);
+        return setDoc(doc(db, 'notifications', notifId), {
+          id: notifId,
+          userId: recipientUid,
+          fromUid: params.sender.uid,
+          fromName: senderLabel,
+          type: 'message',
+          title: notifTitle,
+          body: notifBody,
+          refId: params.conversation.id,
+          read: false,
+          createdAt: serverTimestamp(),
+        });
+      })
+    );
+  }
+
+  return msgId;
 }
 
 export async function editChatMessage(
@@ -809,6 +897,61 @@ export async function markNotificationRead(notif: NotificationItem): Promise<voi
     await updateDoc(doc(db, 'notifications', notif.id), { read: true });
   } catch (err) {
     handleFirestoreError(err, OperationType.UPDATE, `notifications/${notif.id}`);
+  }
+}
+
+export async function markAllNotificationsRead(notifications: NotificationItem[]): Promise<void> {
+  const unread = notifications.filter((n) => !n.read && n.id);
+  if (unread.length === 0) return;
+  try {
+    // Chunk safely below Firestore 500-operation batch limit
+    for (let i = 0; i < unread.length; i += 400) {
+      const slice = unread.slice(i, i + 400);
+      const batch = writeBatch(db);
+      slice.forEach((n) => {
+        batch.update(doc(db, 'notifications', n.id), { read: true });
+      });
+      await batch.commit();
+    }
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, 'notifications');
+  }
+}
+
+export async function markConversationNotificationsRead(
+  notifications: NotificationItem[],
+  convId: string
+): Promise<void> {
+  const unread = notifications.filter(
+    (n) => !n.read && (n.type === 'message' || n.type === 'group_invite') && n.refId === convId
+  );
+  if (unread.length === 0) return;
+  await markAllNotificationsRead(unread);
+}
+
+export async function createMissedCallNotification(
+  call: CallSession,
+  sender: UserProfile
+): Promise<void> {
+  const recipientUid = call.callerId === sender.uid ? call.calleeId : call.callerId;
+  if (!recipientUid || recipientUid === sender.uid) return;
+  const notifId = `notif_call_${call.id}_missed`.slice(0, 128);
+  const senderLabel = (sender.displayName.trim() || sender.username).slice(0, 60);
+  try {
+    await setDoc(doc(db, 'notifications', notifId), {
+      id: notifId,
+      userId: recipientUid,
+      fromUid: sender.uid,
+      fromName: senderLabel,
+      type: 'call',
+      title: `Missed ${call.kind === 'video' ? 'Video' : 'Voice'} Call`,
+      body: `You missed a ${call.kind} call from ${senderLabel}.`,
+      refId: call.id,
+      read: false,
+      createdAt: serverTimestamp(),
+    });
+  } catch {
+    // Best-effort; do not crash call teardown if notification already exists or user blocked
   }
 }
 

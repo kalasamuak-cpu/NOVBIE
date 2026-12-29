@@ -1,6 +1,6 @@
 import React from 'react';
 import { Phone, PhoneIncoming, PhoneOutgoing, Video } from 'lucide-react';
-import { formatRelativeDate } from '../firebase';
+import { formatCallDuration, formatRelativeDate } from '../logic/timestamp';
 import type { CallSession, FriendLink, UserProfile } from '../types/novbie';
 import { Avatar } from './Avatar';
 
@@ -79,6 +79,8 @@ export const CallsView: React.FC<CallsViewProps> = ({
               const peerName = outgoing ? c.calleeName || 'NOVBIE User' : c.callerName || 'NOVBIE User';
               const peerPhoto = outgoing ? c.calleePhoto : c.callerPhoto;
               const peerUid = outgoing ? c.calleeId : c.callerId;
+              const durText = formatCallDuration(c.durationSec);
+              const timeText = formatRelativeDate(c.createdAt);
               return (
                 <div key={c.id} className="p-4 flex items-center justify-between gap-3">
                   <div className="flex items-center gap-3 min-w-0">
@@ -87,7 +89,7 @@ export const CallsView: React.FC<CallsViewProps> = ({
                       <div className="text-sm font-semibold text-slate-900 dark:text-[#F5F6FC] truncate">
                         {peerName}
                       </div>
-                      <div className="flex items-center gap-1.5 text-xs text-slate-500 dark:text-[#929BAE]">
+                      <div className="flex flex-wrap items-center gap-1.5 text-xs text-slate-500 dark:text-[#929BAE]">
                         {outgoing ? (
                           <PhoneOutgoing className="w-3.5 h-3.5 text-[#3478FF]" />
                         ) : (
@@ -96,9 +98,13 @@ export const CallsView: React.FC<CallsViewProps> = ({
                         <span className="capitalize">{c.kind}</span>
                         <span>·</span>
                         <span className="capitalize">{c.status}</span>
-                        {c.durationSec ? <span>· {c.durationSec}s</span> : null}
-                        <span>·</span>
-                        <span>{formatRelativeDate(c.createdAt)}</span>
+                        {durText ? <span>· {durText}</span> : null}
+                        {timeText ? (
+                          <>
+                            <span>·</span>
+                            <span>{timeText}</span>
+                          </>
+                        ) : null}
                       </div>
                     </div>
                   </div>

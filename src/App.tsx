@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { onAuthStateChanged, type User } from 'firebase/auth';
 import {
   collection,
@@ -20,16 +20,23 @@ import {
   Settings,
   Sun,
   Users,
+  X,
 } from 'lucide-react';
 import {
   auth,
   db,
-  extractTimestampMs,
   handleFirestoreError,
   OperationType,
   safeStorageGet,
   safeStorageSet,
 } from './firebase';
+import {
+  CALL_RING_STALE_MS,
+  normalizeCallSession,
+  normalizeConversation,
+  normalizeNotificationItem,
+  safeTimestampToMillis,
+} from './logic/timestamp';
 import { AuthOnboarding } from './components/AuthOnboarding';
 import { Avatar } from './components/Avatar';
 import { CallsView } from './components/CallsView';
@@ -43,7 +50,13 @@ import { NovbieLogo } from './components/NovbieLogo';
 import { OfflineIndicator } from './components/PWAInstallButton';
 import { ProfileSettingsView } from './components/ProfileSettingsView';
 import { WebRTCCallModal } from './components/WebRTCCallModal';
-import { ensureDirectConversation, getUserProfileById, updateUserProfileFields } from './services/novbieData';
+import {
+  ensureDirectConversation,
+  getUserProfileById,
+  markConversationNotificationsRead,
+  markNotificationRead,
+  updateUserProfileFields,
+} from './services/novbieData';
 import type {
   AppTab,
   BlockedUser,
@@ -55,6 +68,33 @@ import type {
   ThemeMode,
   UserProfile,
 } from './types/novbie';
+
+interface ToastAlert {
+  id: string;
+  title: string;
+  body: string;
+  tone: 'info' | 'error';
+  notif?: NotificationItem;
+}
+
+const PRESENCE_HEARTBEAT_MS = 60_000;
+
+function extractReadableError(err: unknown, fallback: string): string {
+  if (!(err instanceof Error)) return fallback;
+  try {
+    const parsed = JSON.parse(err.message) as {
+      error?: string;
+      operationType?: string;
+      path?: string;
+    };
+    if (parsed?.error) {
+      return `${parsed.error}${parsed.path ? ` (${parsed.operationType} ${parsed.path})` : ''}`;
+    }
+  } catch {
+    // plain message
+  }
+  return err.message || fallback;
+}
 
 function NovbieShell() {
   const [theme, setTheme] = useState<ThemeMode>(() => {
@@ -78,9 +118,35 @@ function NovbieShell() {
   const [receivedRequests, setReceivedRequests] = useState<FriendRequest[]>([]);
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
+  const [notifsLoading, setNotifsLoading] = useState(true);
+  const [notifsError, setNotifsError] = useState('');
   const [calls, setCalls] = useState<CallSession[]>([]);
   const [profilesCache, setProfilesCache] = useState<Record<string, UserProfile>>({});
   const [activeCall, setActiveCall] = useState<CallSession | null>(null);
+  const [toast, setToast] = useState<ToastAlert | null>(null);
+
+  const tabRef = useRef<AppTab>(tab);
+  const activeConvIdRef = useRef<string | null>(activeConvId);
+  const seenNotifIdsRef = useRef<Set<string>>(new Set());
+  const notifsInitializedRef = useRef(false);
+  const dismissedCallIdsRef = useRef<Set<string>>(new Set());
+  const toastTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    tabRef.current = tab;
+  }, [tab]);
+
+  useEffect(() => {
+    activeConvIdRef.current = activeConvId;
+  }, [activeConvId]);
+
+  const showToast = useCallback((alert: ToastAlert) => {
+    if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
+    setToast(alert);
+    toastTimerRef.current = window.setTimeout(() => {
+      setToast((prev) => (prev?.id === alert.id ? null : prev));
+    }, 5000);
+  }, []);
 
   // Sync theme to <html> class and theme-color meta
   useEffect(() => {
@@ -99,6 +165,22 @@ function NovbieShell() {
 
   const toggleTheme = () => setTheme((t) => (t === 'dark' ? 'light' : 'dark'));
 
+  const handleOpenNotification = useCallback((notif: NotificationItem) => {
+    if (!notif.read) {
+      void markNotificationRead(notif).catch(() => {});
+    }
+    if (notif.type === 'friend_request' || notif.type === 'friend_accepted') {
+      setTab('friends');
+    } else if (notif.type === 'call') {
+      setTab('calls');
+    } else if ((notif.type === 'message' || notif.type === 'group_invite') && notif.refId) {
+      setActiveConvId(notif.refId);
+      setTab('chats');
+    } else {
+      setTab('chats');
+    }
+  }, []);
+
   // Auth listener
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, (user) => {
@@ -113,8 +195,16 @@ function NovbieShell() {
         setReceivedRequests([]);
         setConversations([]);
         setNotifications([]);
+        setNotifsLoading(true);
+        setNotifsError('');
         setCalls([]);
+        setProfilesCache({});
         setActiveConvId(null);
+        setActiveCall(null);
+        setToast(null);
+        seenNotifIdsRef.current.clear();
+        notifsInitializedRef.current = false;
+        dismissedCallIdsRef.current.clear();
       }
     });
     return unsub;
@@ -145,23 +235,47 @@ function NovbieShell() {
     return unsub;
   }, [authReady, firebaseUser?.uid]);
 
-  // Online presence heartbeat on mount / unload
+  // Best-effort Firestore online presence heartbeat (low write volume: 60s interval + visibility/pagehide)
   const currentUid = currentUser?.uid;
   useEffect(() => {
     if (!currentUid) return;
-    void updateUserProfileFields(currentUid, { online: true }).catch(() => {});
-    const onUnload = () => {
-      void updateUserProfileFields(currentUid, { online: false }).catch(() => {});
+
+    const setOnline = (online: boolean) => {
+      void updateUserProfileFields(currentUid, { online }).catch(() => {});
     };
-    window.addEventListener('beforeunload', onUnload);
+
+    setOnline(true);
+
+    const onVisibility = () => {
+      setOnline(document.visibilityState === 'visible');
+    };
+    const onFocus = () => setOnline(true);
+    const onPageHide = () => setOnline(false);
+
+    const heartbeat = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        setOnline(true);
+      }
+    }, PRESENCE_HEARTBEAT_MS);
+
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('focus', onFocus);
+    window.addEventListener('pagehide', onPageHide);
+
     return () => {
-      window.removeEventListener('beforeunload', onUnload);
+      window.clearInterval(heartbeat);
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('focus', onFocus);
+      window.removeEventListener('pagehide', onPageHide);
+      setOnline(false);
     };
   }, [currentUid]);
 
   // Real-time Firestore collections gated on active profile
   useEffect(() => {
     if (!currentUid) return;
+    setNotifsLoading(true);
+    setNotifsError('');
 
     const unsubFriends = onSnapshot(
       query(collection(db, 'users', currentUid, 'friends'), limit(100)),
@@ -195,11 +309,12 @@ function NovbieShell() {
       ),
       (snap) => {
         const list = snap.docs
-          .map((d) => d.data() as Conversation)
+          .map((d) => normalizeConversation(d.id, d.data()))
+          .filter((c): c is Conversation => c !== null)
           .sort(
             (a, b) =>
-              extractTimestampMs(b.updatedAt || b.lastMessageAt || b.createdAt) -
-              extractTimestampMs(a.updatedAt || a.lastMessageAt || a.createdAt)
+              safeTimestampToMillis(b.lastMessageAt || b.updatedAt || b.createdAt) -
+              safeTimestampToMillis(a.lastMessageAt || a.updatedAt || a.createdAt)
           );
         setConversations(list);
       },
@@ -207,18 +322,72 @@ function NovbieShell() {
     );
 
     const unsubNotifs = onSnapshot(
-      query(
-        collection(db, 'notifications'),
-        where('userId', '==', currentUid),
-        limit(50)
-      ),
+      query(collection(db, 'notifications'), where('userId', '==', currentUid), limit(50)),
       (snap) => {
+        setNotifsLoading(false);
+        setNotifsError('');
         const list = snap.docs
-          .map((d) => d.data() as NotificationItem)
-          .sort((a, b) => extractTimestampMs(b.createdAt) - extractTimestampMs(a.createdAt));
+          .map((d) => normalizeNotificationItem(d.id, d.data()))
+          .filter((n): n is NotificationItem => n !== null)
+          .sort((a, b) => safeTimestampToMillis(b.createdAt) - safeTimestampToMillis(a.createdAt));
+
+        if (!notifsInitializedRef.current) {
+          list.forEach((n) => seenNotifIdsRef.current.add(n.id));
+          notifsInitializedRef.current = true;
+        } else {
+          for (const n of list) {
+            if (seenNotifIdsRef.current.has(n.id)) continue;
+            seenNotifIdsRef.current.add(n.id);
+            if (n.read || n.fromUid === currentUid) continue;
+
+            const viewingSameChat =
+              tabRef.current === 'chats' &&
+              activeConvIdRef.current &&
+              n.type === 'message' &&
+              n.refId === activeConvIdRef.current;
+            if (viewingSameChat) {
+              void markNotificationRead(n).catch(() => {});
+              continue;
+            }
+
+            showToast({
+              id: n.id,
+              title: n.title,
+              body: n.body,
+              tone: 'info',
+              notif: n,
+            });
+
+            // Foreground/background-tab browser Notification (only if user previously granted permission)
+            if (
+              typeof window !== 'undefined' &&
+              'Notification' in window &&
+              Notification.permission === 'granted' &&
+              document.hidden
+            ) {
+              try {
+                const browserNotif = new Notification(n.title, {
+                  body: n.body,
+                  tag: n.id,
+                });
+                browserNotif.onclick = () => {
+                  window.focus();
+                  handleOpenNotification(n);
+                  browserNotif.close();
+                };
+              } catch {
+                // ignore browser notification errors on restricted environments
+              }
+            }
+          }
+        }
+
         setNotifications(list);
       },
-      (err) => handleFirestoreError(err, OperationType.LIST, 'notifications')
+      (err) => {
+        setNotifsLoading(false);
+        setNotifsError(extractReadableError(err, 'Failed to load notifications.'));
+      }
     );
 
     const unsubCalls = onSnapshot(
@@ -229,14 +398,21 @@ function NovbieShell() {
       ),
       (snap) => {
         const list = snap.docs
-          .map((d) => d.data() as CallSession)
-          .sort((a, b) => extractTimestampMs(b.createdAt) - extractTimestampMs(a.createdAt));
+          .map((d) => normalizeCallSession(d.id, d.data()))
+          .filter((c): c is CallSession => c !== null)
+          .sort((a, b) => safeTimestampToMillis(b.createdAt) - safeTimestampToMillis(a.createdAt));
         setCalls(list);
-        const incomingRing = list.find(
-          (c) => c.calleeId === currentUid && c.status === 'ringing'
-        );
+
+        const now = Date.now();
+        const incomingRing = list.find((c) => {
+          if (c.calleeId !== currentUid || c.status !== 'ringing') return false;
+          if (dismissedCallIdsRef.current.has(c.id)) return false;
+          const createdMs = safeTimestampToMillis(c.createdAt);
+          if (createdMs > 0 && now - createdMs > CALL_RING_STALE_MS) return false;
+          return true;
+        });
         if (incomingRing) {
-          setActiveCall(incomingRing);
+          setActiveCall((prev) => (prev ? prev : incomingRing));
         }
       },
       (err) => handleFirestoreError(err, OperationType.LIST, 'calls')
@@ -251,9 +427,9 @@ function NovbieShell() {
       unsubNotifs();
       unsubCalls();
     };
-  }, [currentUid]);
+  }, [currentUid, handleOpenNotification, showToast]);
 
-  // Fetch peer profiles for friends & conversation participants
+  // Fetch peer profiles for friends & conversation participants (live listeners for direct peers stay lightweight via cache)
   useEffect(() => {
     if (!currentUid) return;
     const needed = new Set<string>();
@@ -265,7 +441,9 @@ function NovbieShell() {
     if (missing.length === 0) return;
 
     let cancelled = false;
-    void Promise.all(missing.map((uid) => getUserProfileById(uid))).then((results) => {
+    void Promise.all(
+      missing.map((uid) => getUserProfileById(uid).catch(() => null))
+    ).then((results) => {
       if (cancelled) return;
       setProfilesCache((prev) => {
         const next = { ...prev };
@@ -293,11 +471,27 @@ function NovbieShell() {
     ? conversations.reduce((s, c) => s + (c.unreadCounts?.[currentUser.uid] || 0), 0)
     : 0;
 
+  const handleConversationViewed = useCallback(
+    (convId: string) => {
+      void markConversationNotificationsRead(notifications, convId).catch(() => {});
+    },
+    [notifications]
+  );
+
   const handleStartChatWithFriend = async (friendUid: string) => {
     if (!currentUser) return;
-    const convId = await ensureDirectConversation(currentUser.uid, friendUid);
-    setActiveConvId(convId);
-    setTab('chats');
+    try {
+      const convId = await ensureDirectConversation(currentUser.uid, friendUid);
+      setActiveConvId(convId);
+      setTab('chats');
+    } catch (err) {
+      showToast({
+        id: `err_chat_${Date.now()}`,
+        title: 'Unable to open chat',
+        body: extractReadableError(err, 'Could not start conversation.'),
+        tone: 'error',
+      });
+    }
   };
 
   const handleStartCallWithFriend = async (friendUid: string, kind: 'voice' | 'video') => {
@@ -308,14 +502,15 @@ function NovbieShell() {
     const session: CallSession = {
       id: callId,
       callerId: currentUser.uid,
-      callerName: currentUser.displayName,
-      callerPhoto: currentUser.photoURL,
+      callerName: (currentUser.displayName.trim() || currentUser.username).slice(0, 60),
+      callerPhoto: (currentUser.photoURL || '').slice(0, 1000),
       calleeId: friendUid,
-      calleeName: friendMeta?.displayName || 'NOVBIE User',
-      calleePhoto: friendMeta?.photoURL || '',
+      calleeName: (friendMeta?.displayName || 'NOVBIE User').slice(0, 60),
+      calleePhoto: (friendMeta?.photoURL || '').slice(0, 1000),
       participantIds: [currentUser.uid, friendUid].sort(),
       kind,
       status: 'ringing',
+      durationSec: 0,
     };
     try {
       await setDoc(doc(db, 'calls', callId), {
@@ -325,7 +520,12 @@ function NovbieShell() {
       });
       setActiveCall(session);
     } catch (err) {
-      handleFirestoreError(err, OperationType.WRITE, `calls/${callId}`);
+      showToast({
+        id: `err_call_${Date.now()}`,
+        title: 'Unable to start call',
+        body: extractReadableError(err, 'Could not initialize call session.'),
+        tone: 'error',
+      });
     }
   };
 
@@ -420,7 +620,7 @@ function NovbieShell() {
                   {item.icon}
                   {item.badge && item.badge > 0 ? (
                     <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-[#E83F59] text-[10px] font-bold text-[#F5F6FC] flex items-center justify-center tabular-nums">
-                      {item.badge}
+                      {item.badge > 99 ? '99+' : item.badge}
                     </span>
                   ) : null}
                 </button>
@@ -449,7 +649,7 @@ function NovbieShell() {
         </div>
       </aside>
 
-      {/* Mobile Compact Top Header (hidden inside active chat thread to preserve viewport space) */}
+      {/* Mobile Compact Top Header */}
       {!hideMobileBottomNav && (
         <header className="md:hidden px-4 py-2.5 pt-safe border-b border-slate-200 dark:border-white/10 bg-white/90 dark:bg-[#0B1221]/90 backdrop-blur-md flex items-center justify-between shrink-0">
           <div className="flex items-center gap-2.5">
@@ -467,7 +667,9 @@ function NovbieShell() {
             >
               <Bell className="w-4 h-4" />
               {unreadNotifCount > 0 && (
-                <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-[#E83F59]" />
+                <span className="absolute top-1.5 right-1.5 min-w-[16px] h-4 px-1 rounded-full bg-[#E83F59] text-[9px] font-bold text-[#F5F6FC] flex items-center justify-center tabular-nums">
+                  {unreadNotifCount > 9 ? '9+' : unreadNotifCount}
+                </span>
               )}
             </button>
             <button
@@ -490,70 +692,92 @@ function NovbieShell() {
         </header>
       )}
 
-      {/* Main Content Area */}
-      <main className="flex-1 min-w-0 min-h-0 overflow-hidden">
+      {/* Main Content Area (each tab isolated with compact ErrorBoundary) */}
+      <main className="flex-1 min-w-0 min-h-0 overflow-hidden relative">
         {tab === 'home' && (
-          <HomeView
-            currentUser={currentUser}
-            friends={friends}
-            conversations={conversations}
-            notifications={notifications}
-            onNavigate={setTab}
-            onOpenChat={(convId) => {
-              setActiveConvId(convId);
-              setTab('chats');
-            }}
-          />
+          <ErrorBoundary compact label="Home">
+            <HomeView
+              currentUser={currentUser}
+              friends={friends}
+              conversations={conversations}
+              notifications={notifications}
+              onNavigate={setTab}
+              onOpenChat={(convId) => {
+                setActiveConvId(convId);
+                setTab('chats');
+              }}
+            />
+          </ErrorBoundary>
         )}
 
         {tab === 'chats' && (
-          <ChatWorkspace
-            currentUser={currentUser}
-            conversations={conversations}
-            activeConvId={activeConvId}
-            onSelectConversation={setActiveConvId}
-            friends={friends}
-            profiles={profilesCache}
-            onGoToFriends={() => setTab('friends')}
-            onStartCall={(peerUid, kind) => void handleStartCallWithFriend(peerUid, kind)}
-          />
+          <ErrorBoundary compact label="Chats">
+            <ChatWorkspace
+              currentUser={currentUser}
+              conversations={conversations}
+              activeConvId={activeConvId}
+              onSelectConversation={setActiveConvId}
+              friends={friends}
+              profiles={profilesCache}
+              onGoToFriends={() => setTab('friends')}
+              onStartCall={(peerUid, kind) => void handleStartCallWithFriend(peerUid, kind)}
+              onConversationViewed={handleConversationViewed}
+            />
+          </ErrorBoundary>
         )}
 
         {tab === 'friends' && (
-          <FriendsView
-            currentUser={currentUser}
-            friends={friends}
-            friendRequests={friendRequests}
-            blockedUsers={blockedUsers}
-            friendProfiles={profilesCache}
-            onStartChatWithFriend={(uid) => void handleStartChatWithFriend(uid)}
-            onStartCallWithFriend={(uid, kind) => void handleStartCallWithFriend(uid, kind)}
-          />
+          <ErrorBoundary compact label="Friends">
+            <FriendsView
+              currentUser={currentUser}
+              friends={friends}
+              friendRequests={friendRequests}
+              blockedUsers={blockedUsers}
+              friendProfiles={profilesCache}
+              onStartChatWithFriend={(uid) => void handleStartChatWithFriend(uid)}
+              onStartCallWithFriend={(uid, kind) => void handleStartCallWithFriend(uid, kind)}
+            />
+          </ErrorBoundary>
         )}
 
         {tab === 'calls' && (
-          <CallsView
-            currentUser={currentUser}
-            calls={calls}
-            friends={friends}
-            onStartCall={(uid, kind) => void handleStartCallWithFriend(uid, kind)}
-          />
+          <ErrorBoundary compact label="Calls">
+            <CallsView
+              currentUser={currentUser}
+              calls={calls}
+              friends={friends}
+              onStartCall={(uid, kind) => void handleStartCallWithFriend(uid, kind)}
+            />
+          </ErrorBoundary>
         )}
 
         {tab === 'notifications' && (
-          <NotificationsView notifications={notifications} onNavigate={setTab} />
+          <ErrorBoundary compact label="Notifications">
+            <NotificationsView
+              notifications={notifications}
+              loading={notifsLoading}
+              error={notifsError}
+              onOpenNotification={handleOpenNotification}
+            />
+          </ErrorBoundary>
         )}
 
-        {tab === 'download' && <DownloadCenter />}
+        {tab === 'download' && (
+          <ErrorBoundary compact label="Download Center">
+            <DownloadCenter />
+          </ErrorBoundary>
+        )}
 
         {tab === 'profile' && (
-          <ProfileSettingsView
-            firebaseUser={firebaseUser}
-            currentUser={currentUser}
-            theme={theme}
-            onToggleTheme={toggleTheme}
-            onGoToBlocked={() => setTab('friends')}
-          />
+          <ErrorBoundary compact label="Profile & Settings">
+            <ProfileSettingsView
+              firebaseUser={firebaseUser}
+              currentUser={currentUser}
+              theme={theme}
+              onToggleTheme={toggleTheme}
+              onGoToBlocked={() => setTab('friends')}
+            />
+          </ErrorBoundary>
         )}
       </main>
 
@@ -578,7 +802,7 @@ function NovbieShell() {
                 <span className="text-[10px] font-semibold mt-0.5">{item.label}</span>
                 {item.badge && item.badge > 0 ? (
                   <span className="absolute top-1.5 right-4 min-w-[16px] h-4 px-1 rounded-full bg-[#E83F59] text-[9px] font-bold text-[#F5F6FC] flex items-center justify-center tabular-nums">
-                    {item.badge}
+                    {item.badge > 99 ? '99+' : item.badge}
                   </span>
                 ) : null}
               </button>
@@ -587,12 +811,54 @@ function NovbieShell() {
         </nav>
       )}
 
+      {/* Realtime In-App Toast Notification */}
+      {toast && (
+        <div
+          role={toast.tone === 'error' ? 'alert' : 'status'}
+          className={`fixed top-4 right-4 z-[60] max-w-xs sm:max-w-sm rounded-2xl border p-3.5 shadow-2xl backdrop-blur-xl flex items-start gap-3 ${
+            toast.tone === 'error'
+              ? 'bg-[#1D1016]/95 border-[#E83F59]/40 text-[#FF7185]'
+              : 'bg-[#101A2D]/95 border-[#3478FF]/40 text-[#F5F6FC]'
+          }`}
+        >
+          <button
+            type="button"
+            className="flex-1 text-left min-w-0"
+            onClick={() => {
+              const targetNotif = toast.notif;
+              setToast(null);
+              if (targetNotif) {
+                handleOpenNotification(targetNotif);
+              }
+            }}
+          >
+            <div className="text-xs font-bold truncate">{toast.title}</div>
+            {toast.body && (
+              <div className="mt-0.5 text-[11px] opacity-85 line-clamp-2">{toast.body}</div>
+            )}
+          </button>
+          <button
+            type="button"
+            aria-label="Dismiss notification"
+            onClick={() => setToast(null)}
+            className="p-1 opacity-70 hover:opacity-100 shrink-0"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+
       {activeCall && (
-        <WebRTCCallModal
-          call={activeCall}
-          currentUser={currentUser}
-          onClose={() => setActiveCall(null)}
-        />
+        <ErrorBoundary compact label="Call">
+          <WebRTCCallModal
+            call={activeCall}
+            currentUser={currentUser}
+            onClose={() => {
+              dismissedCallIdsRef.current.add(activeCall.id);
+              setActiveCall(null);
+            }}
+          />
+        </ErrorBoundary>
       )}
 
       <OfflineIndicator />
